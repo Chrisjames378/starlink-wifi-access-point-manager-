@@ -1,0 +1,76 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+/* Military Night-Vision phosphor radar enhancement */
+.nvg-radar-layer {
+  filter: grayscale(1) brightness(1.15) contrast(1.45) sepia(1) hue-rotate(68deg) saturate(4.2);
+}
+
+/* Subtle tactical scanline overlay for NVG map mode */
+.nvg-scanlines {
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(34, 197, 94, 0.045) 0px,
+    rgba(34, 197, 94, 0.045) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+/* Batch A4 QR Voucher Printing */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: fixed !important;
+    inset: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 16mm !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-ticket-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8mm !important;
+  }
+  .print-grid-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 5mm !important;
+  }
+  .print-grid-1 {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    max-width: 110mm !important;
+    margin: 0 auto !important;
+    gap: 6mm !important;
+  }
+  .print-ticket-card {
+    break-inside: avoid;
+    padding: 5mm !important;
+    border-radius: 6px !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

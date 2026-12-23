@@ -1,0 +1,6 @@
+{
+  "name": "SkyLink Command & Satellite Telemetry",
+  "description": "Off-grid New Zealand Starlink hotspot command center with live satellite orbital tracking, proximity alerts, night-vision radar maps, and hybrid AI ops agents.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
