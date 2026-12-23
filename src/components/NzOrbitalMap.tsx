@@ -14,6 +14,7 @@ import {
   Repeat,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Thermometer,
   Wifi,
   Wind,
@@ -21,6 +22,8 @@ import {
 import type {
   MapPalette,
   MapViewportMode,
+  NvgConfig,
+  NvgPhosphorColor,
   NzGridPayload,
   NzStation,
   OrbitalTrackPoint,
@@ -31,6 +34,66 @@ import type {
   WeatherOverlayMode,
 } from '../types';
 import { formatCoord } from '../utils/orbital';
+
+const DEFAULT_NVG_CONFIG: NvgConfig = {
+  phosphor: 'green',
+  brightness: 112,
+  scanlineIntensity: 42,
+  vignette: true,
+};
+
+const NVG_PHOSPHOR_META: Record<
+  NvgPhosphorColor,
+  {
+    label: string;
+    primary: string;
+    secondary: string;
+    bright: string;
+    muted: string;
+    border: string;
+    bgDark: string;
+    bgMid: string;
+    scanRgb: string;
+    matrix: string;
+  }
+> = {
+  green: {
+    label: 'P43 Green',
+    primary: '#39FF14',
+    secondary: '#4ADE80',
+    bright: '#A7F3D0',
+    muted: '#1E5623',
+    border: '#2E7D32',
+    bgDark: '#010602',
+    bgMid: '#041807',
+    scanRgb: '34, 197, 94',
+    matrix: '0.15 0.55 0.15 0 0  0.45 1.35 0.25 0 0  0.05 0.25 0.05 0 0  0 0 0 1.15 0',
+  },
+  amber: {
+    label: 'P12 Amber',
+    primary: '#FFB000',
+    secondary: '#FBBF24',
+    bright: '#FDE68A',
+    muted: '#6B4208',
+    border: '#A16207',
+    bgDark: '#090500',
+    bgMid: '#1C1102',
+    scanRgb: '245, 158, 11',
+    matrix: '0.65 1.15 0.20 0 0  0.38 0.78 0.12 0 0  0.02 0.08 0.02 0 0  0 0 0 1.15 0',
+  },
+  white: {
+    label: 'Gen-3 WP',
+    primary: '#7DD3FC',
+    secondary: '#BAE6FD',
+    bright: '#F0F9FF',
+    muted: '#1E4660',
+    border: '#0284C7',
+    bgDark: '#02060B',
+    bgMid: '#081826',
+    scanRgb: '125, 211, 252',
+    matrix: '0.32 0.62 0.22 0 0  0.38 0.75 0.30 0 0  0.45 0.88 0.42 0 0  0 0 0 1.15 0',
+  },
+};
 
 const MAP_W = 900;
 const MAP_H = 520;
@@ -166,6 +229,8 @@ export function NzOrbitalMap({
   theme = 'dark',
   palette = 'standard',
   onTogglePalette,
+  nvgConfig,
+  onChangeNvgConfig,
   alertRangeKm = 300,
   alertSatIds,
   initialViewport = 'nz',
@@ -184,6 +249,8 @@ export function NzOrbitalMap({
   theme?: ThemeMode;
   palette?: MapPalette;
   onTogglePalette?: () => void;
+  nvgConfig?: NvgConfig;
+  onChangeNvgConfig?: (next: NvgConfig) => void;
   alertRangeKm?: number;
   alertSatIds?: Set<string>;
   initialViewport?: MapViewportMode;
@@ -200,6 +267,16 @@ export function NzOrbitalMap({
   const [radarOpacity, setRadarOpacity] = useState<number>(0.82);
   const [activeZoneId, setActiveZoneId] = useState<string>('lodge');
   const [cursorCoord, setCursorCoord] = useState<{ lat: number; lon: number } | null>(null);
+  const [showNvgPanel, setShowNvgPanel] = useState<boolean>(false);
+  const [localNvgConfig, setLocalNvgConfig] = useState<NvgConfig>(DEFAULT_NVG_CONFIG);
+
+  const activeNvg = nvgConfig || localNvgConfig;
+  const updateNvg = (patch: Partial<NvgConfig>) => {
+    const next = { ...activeNvg, ...patch };
+    if (onChangeNvgConfig) onChangeNvgConfig(next);
+    else setLocalNvgConfig(next);
+  };
+  const phosphor = NVG_PHOSPHOR_META[activeNvg.phosphor];
 
   const bounds = VIEWPORTS[viewport];
   const isNvg = palette === 'nightvision';
@@ -208,7 +285,7 @@ export function NzOrbitalMap({
   const getSatColor = (sat: SatelliteTle): string => {
     if (isNvg) {
       if (alertSatIds?.has(sat.id)) return '#FACC15';
-      return sat.group === 'noaa' ? '#86EFAC' : '#39FF14';
+      return sat.group === 'noaa' ? phosphor.bright : phosphor.primary;
     }
     return SAT_COLORS[sat.id] || (sat.group === 'noaa' ? '#10B981' : '#38BDF8');
   };
@@ -551,19 +628,54 @@ export function NzOrbitalMap({
 
         <div className="flex flex-wrap items-center gap-1.5">
           {onTogglePalette && (
-            <button
-              type="button"
-              onClick={onTogglePalette}
-              title="Toggle military night-vision tactical palette"
-              className={`flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                isNvg
-                  ? 'border-[#39FF14] bg-[#39FF14]/20 text-[#86EFAC]'
-                  : 'border-slate-200 bg-slate-100 text-slate-600 hover:border-emerald-500/60 hover:text-emerald-600 dark:border-slate-800 dark:bg-[#06090F] dark:text-slate-300 dark:hover:text-emerald-400'
-              }`}
-            >
-              <Eye className="h-3 w-3" />
-              {isNvg ? 'NVG ON' : 'NVG'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onTogglePalette}
+                title="Toggle military night-vision tactical palette"
+                className={`flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  isNvg
+                    ? 'border-[#39FF14] bg-[#39FF14]/20 text-[#86EFAC]'
+                    : 'border-slate-200 bg-slate-100 text-slate-600 hover:border-emerald-500/60 hover:text-emerald-600 dark:border-slate-800 dark:bg-[#06090F] dark:text-slate-300 dark:hover:text-emerald-400'
+                }`}
+                style={
+                  isNvg
+                    ? {
+                        borderColor: phosphor.primary,
+                        backgroundColor: `rgba(${phosphor.scanRgb}, 0.18)`,
+                        color: phosphor.bright,
+                      }
+                    : undefined
+                }
+              >
+                <Eye className="h-3 w-3" />
+                {isNvg ? `NVG · ${phosphor.label}` : 'NVG'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isNvg) onTogglePalette();
+                  setShowNvgPanel((v) => !v);
+                }}
+                title="Customize NVG phosphor color, brightness, and scanline intensity"
+                aria-label="NVG phosphor filter settings"
+                className={`flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[11px] transition-colors whitespace-nowrap ${
+                  showNvgPanel && isNvg
+                    ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
+                    : isNvg
+                      ? 'border-[#1E5623] bg-[#010802] text-[#4ADE80] hover:border-[#39FF14]'
+                      : 'border-slate-200 bg-slate-100 text-slate-600 hover:text-slate-900 dark:border-slate-800 dark:bg-[#06090F] dark:text-slate-300'
+                }`}
+                style={
+                  isNvg
+                    ? { borderColor: showNvgPanel ? phosphor.primary : phosphor.muted, color: phosphor.secondary }
+                    : undefined
+                }
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                <span>Filter</span>
+              </button>
+            </>
           )}
 
           <div
@@ -653,13 +765,129 @@ export function NzOrbitalMap({
         </div>
       </div>
 
-      <div className="relative">
-        {isNvg && (
-          <div className="nvg-scanlines pointer-events-none absolute inset-0 z-10" aria-hidden="true" />
+      {/* Dedicated NVG Phosphor Filter Controls */}
+      {isNvg && showNvgPanel && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 border-b px-3.5 py-2 text-[11px]"
+          style={{
+            backgroundColor: phosphor.bgDark,
+            borderColor: phosphor.muted,
+            color: phosphor.secondary,
+          }}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 font-mono text-[10px] uppercase tracking-wider opacity-80">Phosphor</span>
+            {(['green', 'amber', 'white'] as NvgPhosphorColor[]).map((p) => {
+              const meta = NVG_PHOSPHOR_META[p];
+              const active = activeNvg.phosphor === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => updateNvg({ phosphor: p })}
+                  className="flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors"
+                  style={{
+                    borderColor: active ? meta.primary : phosphor.muted,
+                    backgroundColor: active ? `rgba(${meta.scanRgb}, 0.22)` : 'transparent',
+                    color: active ? meta.bright : meta.secondary,
+                  }}
+                >
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: meta.primary }} />
+                  {meta.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 font-mono text-[10px]">
+            <label className="flex items-center gap-1.5">
+              <span>Bright {activeNvg.brightness}%</span>
+              <input
+                type="range"
+                min={70}
+                max={160}
+                step={2}
+                value={activeNvg.brightness}
+                onChange={(e) => updateNvg({ brightness: Number(e.target.value) })}
+                aria-label="NVG phosphor brightness"
+                className="w-20"
+                style={{ accentColor: phosphor.primary }}
+              />
+            </label>
+            <label className="flex items-center gap-1.5">
+              <span>Scan {activeNvg.scanlineIntensity}%</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={activeNvg.scanlineIntensity}
+                onChange={(e) => updateNvg({ scanlineIntensity: Number(e.target.value) })}
+                aria-label="NVG scanline intensity"
+                className="w-20"
+                style={{ accentColor: phosphor.primary }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => updateNvg({ vignette: !activeNvg.vignette })}
+              className="rounded border px-2 py-0.5 text-[10px]"
+              style={{
+                borderColor: activeNvg.vignette ? phosphor.primary : phosphor.muted,
+                color: activeNvg.vignette ? phosphor.bright : phosphor.secondary,
+              }}
+            >
+              Vignette {activeNvg.vignette ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => updateNvg(DEFAULT_NVG_CONFIG)}
+              className="text-[10px] underline opacity-80 hover:opacity-100"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="relative overflow-hidden">
+        {isNvg && activeNvg.scanlineIntensity > 0 && (
+          <div
+            className="pointer-events-none absolute inset-0 z-10"
+            aria-hidden="true"
+            style={{
+              backgroundImage: `repeating-linear-gradient(0deg, rgba(${phosphor.scanRgb}, ${(
+                (activeNvg.scanlineIntensity / 100) *
+                0.24
+              ).toFixed(3)}) 0px, rgba(${phosphor.scanRgb}, ${(
+                (activeNvg.scanlineIntensity / 100) *
+                0.24
+              ).toFixed(3)}) 1px, transparent 1px, transparent 3px)`,
+            }}
+          />
+        )}
+        {isNvg && activeNvg.vignette && (
+          <div
+            className="pointer-events-none absolute inset-0 z-10"
+            aria-hidden="true"
+            style={{
+              background: `radial-gradient(circle at center, transparent 58%, rgba(${phosphor.scanRgb}, 0.06) 80%, rgba(0, 0, 0, 0.55) 100%)`,
+            }}
+          />
         )}
         <svg
           viewBox={`0 0 ${MAP_W} ${MAP_H}`}
           className={`block w-full cursor-crosshair select-none ${compact ? 'h-auto max-h-[420px]' : 'h-auto'}`}
+          style={
+            isNvg
+              ? {
+                  filter: `brightness(${(activeNvg.brightness / 100).toFixed(2)}) contrast(${(
+                    1 +
+                    (activeNvg.brightness - 100) * 0.0025
+                  ).toFixed(2)})`,
+                }
+              : undefined
+          }
           onMouseMove={handleMouseMove}
           onMouseLeave={() => setCursorCoord(null)}
           role="img"
@@ -675,22 +903,15 @@ export function NzOrbitalMap({
               <stop offset="100%" stopColor="#C4DDF4" />
             </radialGradient>
             <radialGradient id="oceanGradNvg" cx="50%" cy="52%" r="68%">
-              <stop offset="0%" stopColor="#041807" />
-              <stop offset="100%" stopColor="#010602" />
+              <stop offset="0%" stopColor={phosphor.bgMid} />
+              <stop offset="100%" stopColor={phosphor.bgDark} />
             </radialGradient>
             <filter id="weatherBlurV3" x="-60%" y="-60%" width="220%" height="220%">
               <feGaussianBlur stdDeviation={viewport === 'nz' ? 18 : 10} />
             </filter>
             {/* High-contrast military NVG phosphor radar filter */}
             <filter id="nvgRadarMatrix" colorInterpolationFilters="sRGB">
-              <feColorMatrix
-                type="matrix"
-                values="
-                  0.15 0.55 0.15 0 0
-                  0.45 1.35 0.25 0 0
-                  0.05 0.25 0.05 0 0
-                  0    0    0    1.15 0"
-              />
+              <feColorMatrix type="matrix" values={phosphor.matrix} />
             </filter>
           </defs>
 
@@ -757,13 +978,13 @@ export function NzOrbitalMap({
                   y1={y}
                   x2={MAP_W}
                   y2={y}
-                  stroke={isNvg ? '#123A17' : isDark ? '#1E293B' : '#CBD5E1'}
+                  stroke={isNvg ? phosphor.muted : isDark ? '#1E293B' : '#CBD5E1'}
                   strokeWidth={0.6}
                 />
                 <text
                   x={8}
                   y={y - 4}
-                  fill={isNvg ? '#4ADE80' : isDark ? '#475569' : '#64748B'}
+                  fill={isNvg ? phosphor.secondary : isDark ? '#475569' : '#64748B'}
                   fontSize="10"
                   fontFamily="JetBrains Mono, monospace"
                 >
@@ -776,8 +997,8 @@ export function NzOrbitalMap({
 
         {/* Cartographically Exact Landmasses (world-atlas 50m) */}
         <g
-          fill={isNvg ? '#051F09' : isDark ? '#18283D' : '#EEF3EE'}
-          stroke={isNvg ? '#4ADE80' : isDark ? '#476E9A' : '#64748B'}
+          fill={isNvg ? phosphor.bgMid : isDark ? '#18283D' : '#EEF3EE'}
+          stroke={isNvg ? phosphor.secondary : isDark ? '#476E9A' : '#64748B'}
           strokeWidth={viewport === 'nz' ? (isNvg ? 1.35 : 1.1) : 0.85}
         >
           {landPaths.map((d, idx) => (
@@ -1000,9 +1221,9 @@ export function NzOrbitalMap({
         {/* Proximity Alert Perimeter Ring (e.g. 300 km ground range) */}
         <path
           d={buildFootprintPath(station.lat, station.lon, alertRangeKm)}
-          fill={isNvg ? '#39FF14' : '#F59E0B'}
+          fill={isNvg ? phosphor.primary : '#F59E0B'}
           fillOpacity={isNvg ? 0.045 : 0.04}
-          stroke={isNvg ? '#39FF14' : '#F59E0B'}
+          stroke={isNvg ? phosphor.primary : '#F59E0B'}
           strokeWidth={1.1}
           strokeDasharray="5 4"
           strokeOpacity={isNvg ? 0.75 : 0.55}
@@ -1085,20 +1306,20 @@ export function NzOrbitalMap({
         <g transform={`translate(${stationPt.x}, ${stationPt.y})`}>
           {isNvg && (
             <>
-              <line x1={-12} y1={0} x2={-5} y2={0} stroke="#39FF14" strokeWidth={1.1} />
-              <line x1={5} y1={0} x2={12} y2={0} stroke="#39FF14" strokeWidth={1.1} />
-              <line x1={0} y1={-12} x2={0} y2={-5} stroke="#39FF14" strokeWidth={1.1} />
-              <line x1={0} y1={5} x2={0} y2={12} stroke="#39FF14" strokeWidth={1.1} />
+              <line x1={-12} y1={0} x2={-5} y2={0} stroke={phosphor.primary} strokeWidth={1.1} />
+              <line x1={5} y1={0} x2={12} y2={0} stroke={phosphor.primary} strokeWidth={1.1} />
+              <line x1={0} y1={-12} x2={0} y2={-5} stroke={phosphor.primary} strokeWidth={1.1} />
+              <line x1={0} y1={5} x2={0} y2={12} stroke={phosphor.primary} strokeWidth={1.1} />
             </>
           )}
           <circle
             r={7}
-            fill={isNvg ? '#39FF14' : '#0EA5E9'}
+            fill={isNvg ? phosphor.primary : '#0EA5E9'}
             fillOpacity={0.22}
-            stroke={isNvg ? '#39FF14' : '#0EA5E9'}
+            stroke={isNvg ? phosphor.primary : '#0EA5E9'}
             strokeWidth={1.2}
           />
-          <circle r={2.6} fill={isNvg ? '#D9F99D' : isDark ? '#F8FAFC' : '#0F172A'} />
+          <circle r={2.6} fill={isNvg ? phosphor.bright : isDark ? '#F8FAFC' : '#0F172A'} />
         </g>
 
         {/* Live Satellite Pins */}

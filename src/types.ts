@@ -6,7 +6,8 @@ export type AppTab =
   | 'vouchers'
   | 'payments'
   | 'qos'
-  | 'portal';
+  | 'portal'
+  | 'manual';
 
 export type WeatherOverlayMode =
   | 'none'
@@ -20,11 +21,20 @@ export type WeatherOverlayMode =
 
 export type MapViewportMode = 'regional' | 'nz';
 
-export type GlobeViewMode = '2d' | '3d';
+export type GlobeViewMode = '2d' | '3d' | '4d';
 
 export type ThemeMode = 'dark' | 'light';
 
 export type MapPalette = 'standard' | 'nightvision';
+
+export type NvgPhosphorColor = 'green' | 'amber' | 'white';
+
+export interface NvgConfig {
+  phosphor: NvgPhosphorColor;
+  brightness: number; // 70..160 (%)
+  scanlineIntensity: number; // 0..100 (%)
+  vignette: boolean;
+}
 
 export interface ConnectedDevice {
   id: string;
@@ -112,6 +122,30 @@ export interface AlertThresholds {
   satRangeKm: number;
   satElevationDeg: number;
   telegramAutoAlerts?: boolean;
+  oppoSmsAutoAlert?: boolean;
+  adminAlertPhones?: string;
+}
+
+export interface OppoSmsStatusPayload {
+  webhookConfigured: boolean;
+  deviceLabel: string;
+  adminPhoneCount: number;
+  adminPhonesMasked: string[];
+  notifyPath: string;
+}
+
+export interface DocsSyncStatusPayload {
+  notionConfigured: boolean;
+  notionParentConfigured: boolean;
+  basecampConfigured: boolean;
+  filesAvailable: Array<{
+    id: 'readme' | 'manual' | 'notion' | 'basecamp';
+    filename: string;
+    label: string;
+    format: string;
+    exists: boolean;
+    bytes: number;
+  }>;
 }
 
 export interface ToastState {

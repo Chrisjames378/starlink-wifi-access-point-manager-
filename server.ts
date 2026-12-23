@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -810,15 +811,42 @@ function isValidHttpsUrl(raw: string): boolean {
   }
 }
 
+function parseAdminPhoneList(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,;\n]+/)) {
+    const cleaned = part.replace(/[\s\-().]/g, '');
+    if (!cleaned) continue;
+    let norm = cleaned;
+    if (cleaned.startsWith('00')) norm = `+${cleaned.slice(2)}`;
+    else if (/^0[2-9]\d{6,10}$/.test(cleaned)) norm = `+64${cleaned.slice(1)}`;
+    else if (/^64\d{7,10}$/.test(cleaned)) norm = `+${cleaned}`;
+    if (/^\+[1-9]\d{6,14}$/.test(norm) && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  }
+  return out.slice(0, 10);
+}
+
+function maskPhone(phone: string): string {
+  if (phone.length < 7) return '***';
+  return `${phone.slice(0, 5)}•••${phone.slice(-3)}`;
+}
+
 function getDispatchConfig() {
   const smsWebhookUrl = (process.env.SMS_WEBHOOK_URL || '').trim();
   const smsWebhookToken = (process.env.SMS_WEBHOOK_TOKEN || '').trim();
+  const adminAlertPhones = parseAdminPhoneList(process.env.ADMIN_ALERT_PHONES || '');
+  const oppoDeviceLabel = (process.env.OPPO_DEVICE_LABEL || 'Oppo A6X').trim().slice(0, 40) || 'Oppo A6X';
   const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
   const emailFrom = (process.env.EMAIL_FROM || '').trim();
   return {
     smsRelayConfigured: isValidHttpsUrl(smsWebhookUrl),
     smsWebhookUrl,
     smsWebhookToken,
+    adminAlertPhones,
+    oppoDeviceLabel,
     emailRelayConfigured: resendApiKey.length > 8 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(emailFrom),
     resendApiKey,
     emailFrom,
@@ -1347,12 +1375,193 @@ async function performSmsDispatch(params: {
   }
 }
 
+function sanitizePdfText(raw: string): string {
+  // Helvetica standard font supports WinAnsi printable ASCII/Latin-1; strip unsupported glyphs safely.
+  return raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+    .trim();
+}
+
+async function generateVoucherPdfBuffer(opts: {
+  code: string;
+  duration: string;
+  guestName?: string;
+  note?: string;
+  priceNzd?: number;
+}): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([420, 520]); // Clean A6/ticket portrait card
+  const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const fontMono = await doc.embedFont(StandardFonts.CourierBold);
+
+  const code = sanitizePdfText(opts.code.toUpperCase()).slice(0, 24);
+  const duration = sanitizePdfText(opts.duration || 'Wi-Fi Pass').slice(0, 40);
+  const guestName = sanitizePdfText(opts.guestName || '').slice(0, 50);
+  const note = sanitizePdfText(opts.note || '').slice(0, 120);
+  const issuedNz = sanitizePdfText(
+    new Date().toLocaleString('en-NZ', {
+      timeZone: 'Pacific/Auckland',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }) + ' NZ'
+  );
+
+  // Outer frame
+  page.drawRectangle({
+    x: 18,
+    y: 18,
+    width: 384,
+    height: 484,
+    color: rgb(0.97, 0.98, 0.995),
+    borderColor: rgb(0.8, 0.85, 0.9),
+    borderWidth: 1,
+  });
+
+  // Branded dark-navy header band
+  page.drawRectangle({ x: 18, y: 408, width: 384, height: 94, color: rgb(0.04, 0.08, 0.16) });
+  // Sky-blue accent stripe
+  page.drawRectangle({ x: 18, y: 404, width: 384, height: 4, color: rgb(0.22, 0.74, 0.97) });
+
+  page.drawText('SKYLINK NZ', {
+    x: 40,
+    y: 468,
+    size: 11,
+    font: fontBold,
+    color: rgb(0.22, 0.74, 0.97),
+  });
+  page.drawText('Starlink Wi-Fi Access Voucher', {
+    x: 40,
+    y: 440,
+    size: 20,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText('VoWiFi Ready  |  Pukekohe, New Zealand', {
+    x: 40,
+    y: 422,
+    size: 9.5,
+    font: fontRegular,
+    color: rgb(0.7, 0.78, 0.88),
+  });
+
+  // Greeting line
+  const greeting = guestName ? `Kia ora ${guestName}, your pass is ready.` : 'Kia ora, your Wi-Fi access pass is ready.';
+  page.drawText(greeting, {
+    x: 40,
+    y: 374,
+    size: 11.5,
+    font: fontBold,
+    color: rgb(0.09, 0.13, 0.2),
+  });
+
+  // Highlighted voucher code card
+  page.drawRectangle({
+    x: 40,
+    y: 274,
+    width: 340,
+    height: 82,
+    color: rgb(0.02, 0.04, 0.09),
+    borderColor: rgb(0.22, 0.74, 0.97),
+    borderWidth: 1.5,
+  });
+  page.drawText('VOUCHER CODE', {
+    x: 162,
+    y: 334,
+    size: 9,
+    font: fontBold,
+    color: rgb(0.58, 0.68, 0.8),
+  });
+  const codeSize = code.length > 14 ? 19 : 24;
+  const approxWidth = code.length * codeSize * 0.6;
+  const codeX = Math.max(52, 210 - approxWidth / 2);
+  page.drawText(code, {
+    x: codeX,
+    y: 298,
+    size: codeSize,
+    font: fontMono,
+    color: rgb(0.22, 0.74, 0.97),
+  });
+
+  // Details grid
+  const drawDetailRow = (label: string, value: string, y: number) => {
+    page.drawText(label, { x: 40, y, size: 9.5, font: fontBold, color: rgb(0.39, 0.45, 0.55) });
+    page.drawText(value, { x: 148, y, size: 10, font: fontRegular, color: rgb(0.09, 0.13, 0.2) });
+    page.drawLine({
+      start: { x: 40, y: y - 7 },
+      end: { x: 380, y: y - 7 },
+      thickness: 0.5,
+      color: rgb(0.86, 0.89, 0.93),
+    });
+  };
+
+  let rowY = 244;
+  drawDetailRow('Pass Duration', duration, rowY);
+  rowY -= 24;
+  if (typeof opts.priceNzd === 'number' && Number.isFinite(opts.priceNzd) && opts.priceNzd > 0) {
+    drawDetailRow('Amount Paid', `$${opts.priceNzd.toFixed(2)} NZD`, rowY);
+    rowY -= 24;
+  }
+  drawDetailRow('Issued', issuedNz, rowY);
+  rowY -= 24;
+  if (note) {
+    drawDetailRow('Note', note.slice(0, 44), rowY);
+    rowY -= 24;
+  }
+
+  // How to connect box
+  const boxTop = Math.max(115, rowY - 6);
+  page.drawText('HOW TO CONNECT', {
+    x: 40,
+    y: boxTop,
+    size: 9.5,
+    font: fontBold,
+    color: rgb(0.07, 0.36, 0.56),
+  });
+  const steps = [
+    '1. Connect your phone or laptop to the "SkyLink NZ" Wi-Fi network.',
+    '2. When the captive portal opens, enter your voucher code above.',
+    '3. Tap "Apply" and accept the Fair Use & Privacy Terms.',
+    `4. Direct link: skylink-nz.local/portal?code=${code}`,
+  ];
+  let sy = boxTop - 18;
+  for (const step of steps) {
+    page.drawText(step, {
+      x: 40,
+      y: sy,
+      size: 9,
+      font: fontRegular,
+      color: rgb(0.24, 0.3, 0.38),
+    });
+    sy -= 15;
+  }
+
+  // Footer
+  page.drawText('Keep this PDF ticket for your records. Supports Spark, One NZ & 2degrees VoWiFi.', {
+    x: 40,
+    y: 38,
+    size: 8,
+    font: fontRegular,
+    color: rgb(0.45, 0.52, 0.6),
+  });
+
+  const bytes = await doc.save();
+  return Buffer.from(bytes);
+}
+
 async function performEmailDispatch(params: {
   rawEmail: string;
   code: string;
   duration: string;
   guestName?: string;
   note?: string;
+  priceNzd?: number;
+  attachPdf?: boolean;
 }) {
   const email = stripCrlf(params.rawEmail).toLowerCase();
   const code = params.code.trim().toUpperCase();
@@ -1377,8 +1586,17 @@ async function performEmailDispatch(params: {
     guestName: params.guestName,
     note: params.note,
   });
+  const pdfFilename = `skylink-voucher-${code.toLowerCase()}.pdf`;
+  const pdfUrl = `/api/dispatch/voucher-pdf?code=${encodeURIComponent(code)}&duration=${encodeURIComponent(
+    stripCrlf(params.duration || 'Wi-Fi Pass').slice(0, 40)
+  )}${params.guestName ? `&guestName=${encodeURIComponent(stripCrlf(params.guestName).slice(0, 60))}` : ''}${
+    params.note ? `&note=${encodeURIComponent(stripCrlf(params.note).slice(0, 120))}` : ''
+  }${typeof params.priceNzd === 'number' && params.priceNzd > 0 ? `&price=${encodeURIComponent(String(params.priceNzd))}` : ''}`;
+
   const nativeLink = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(msg.subject)}&body=${encodeURIComponent(msg.text)}`;
+  const gmailComposeUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(msg.subject)}&body=${encodeURIComponent(msg.text)}`;
   const cfg = getDispatchConfig();
+  const shouldAttachPdf = params.attachPdf !== false;
 
   if (!cfg.emailRelayConfigured) {
     return {
@@ -1391,12 +1609,28 @@ async function performEmailDispatch(params: {
       preview: msg.text,
       htmlPreview: msg.html,
       nativeLink,
+      gmailComposeUrl,
+      pdfUrl,
+      pdfFilename,
+      pdfAttached: false,
       reason:
-        'Ready to send via your device Email app or copy formatted message. Add optional RESEND_API_KEY and EMAIL_FROM in server secrets for direct server delivery.',
+        'PDF ticket is ready to download and open in Gmail/Mail. Add RESEND_API_KEY and EMAIL_FROM in server secrets for automatic PDF email delivery.',
     };
   }
 
   try {
+    let attachments: Array<{ filename: string; content: string }> | undefined;
+    if (shouldAttachPdf) {
+      const pdfBuf = await generateVoucherPdfBuffer({
+        code,
+        duration: params.duration,
+        guestName: params.guestName,
+        note: params.note,
+        priceNzd: params.priceNzd,
+      });
+      attachments = [{ filename: pdfFilename, content: pdfBuf.toString('base64') }];
+    }
+
     const emailRes = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -1409,8 +1643,9 @@ async function performEmailDispatch(params: {
         subject: msg.subject,
         text: msg.text,
         html: msg.html,
+        ...(attachments ? { attachments } : {}),
       }),
-      signal: AbortSignal.timeout(9000),
+      signal: AbortSignal.timeout(10000),
     });
     if (!emailRes.ok) {
       return {
@@ -1423,7 +1658,11 @@ async function performEmailDispatch(params: {
         preview: msg.text,
         htmlPreview: msg.html,
         nativeLink,
-        reason: `Email relay (Resend) returned HTTP ${emailRes.status}. Use the native Mail app link or Copy fallback below.`,
+        gmailComposeUrl,
+        pdfUrl,
+        pdfFilename,
+        pdfAttached: false,
+        reason: `Resend API returned HTTP ${emailRes.status}. Download the PDF ticket or open Gmail compose below.`,
       };
     }
     const json = (await emailRes.json().catch(() => ({}))) as { id?: string };
@@ -1437,6 +1676,10 @@ async function performEmailDispatch(params: {
       subject: msg.subject,
       preview: msg.text,
       nativeLink,
+      gmailComposeUrl,
+      pdfUrl,
+      pdfFilename,
+      pdfAttached: Boolean(attachments),
     };
   } catch {
     return {
@@ -1449,7 +1692,11 @@ async function performEmailDispatch(params: {
       preview: msg.text,
       htmlPreview: msg.html,
       nativeLink,
-      reason: 'Email relay unreachable. Use the native Mail app link or Copy fallback below.',
+      gmailComposeUrl,
+      pdfUrl,
+      pdfFilename,
+      pdfAttached: false,
+      reason: 'Resend API unreachable. Download the PDF ticket or use Gmail compose below.',
     };
   }
 }
@@ -1459,8 +1706,34 @@ app.get('/api/dispatch/status', (_req: Request, res: Response) => {
   res.json({
     smsRelayConfigured: cfg.smsRelayConfigured,
     emailRelayConfigured: cfg.emailRelayConfigured,
+    oppoDeviceLabel: cfg.oppoDeviceLabel,
+    adminPhoneCount: cfg.adminAlertPhones.length,
     nativeFallbackReady: true,
   });
+});
+
+app.get('/api/dispatch/voucher-pdf', async (req: Request, res: Response) => {
+  const code = String(req.query.code || '').trim().toUpperCase();
+  if (!VOUCHER_CODE_REGEX.test(code)) {
+    res.status(400).json({ ok: false, error: 'Invalid voucher code.' });
+    return;
+  }
+  const duration = String(req.query.duration || 'Wi-Fi Pass').slice(0, 40);
+  const guestName = typeof req.query.guestName === 'string' ? req.query.guestName.slice(0, 60) : '';
+  const note = typeof req.query.note === 'string' ? req.query.note.slice(0, 120) : '';
+  const priceRaw = Number(req.query.price);
+  const priceNzd = Number.isFinite(priceRaw) && priceRaw > 0 ? priceRaw : undefined;
+
+  try {
+    const pdfBuf = await generateVoucherPdfBuffer({ code, duration, guestName, note, priceNzd });
+    const filename = `skylink-voucher-${code.toLowerCase()}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(pdfBuf);
+  } catch {
+    res.status(500).json({ ok: false, error: 'Failed to generate voucher PDF ticket.' });
+  }
 });
 
 app.post('/api/dispatch/sms', async (req: Request, res: Response) => {
@@ -1487,18 +1760,140 @@ app.post('/api/dispatch/email', async (req: Request, res: Response) => {
     res.status(429).json({ ok: false, error: 'Email rate limit reached. Please wait a minute.' });
     return;
   }
+  const priceRaw = Number(req.body?.priceNzd);
   const result = await performEmailDispatch({
     rawEmail: String(req.body?.to || ''),
     code: String(req.body?.code || ''),
     duration: String(req.body?.duration || 'Wi-Fi Pass'),
     guestName: typeof req.body?.guestName === 'string' ? req.body.guestName : '',
     note: typeof req.body?.note === 'string' ? req.body.note : '',
+    priceNzd: Number.isFinite(priceRaw) && priceRaw > 0 ? priceRaw : undefined,
+    attachPdf: req.body?.attachPdf !== false,
   });
   if (!result.ok) {
     res.status(result.statusCode).json({ ok: false, error: result.error });
     return;
   }
   res.json(result);
+});
+
+// ---------------- Oppo A6X Android SMS Notification Webhook ----------------
+const oppoRateLimit = new Map<string, { windowStart: number; count: number }>();
+
+app.get('/api/oppo-sms/status', (_req: Request, res: Response) => {
+  const cfg = getDispatchConfig();
+  res.json({
+    webhookConfigured: cfg.smsRelayConfigured,
+    deviceLabel: cfg.oppoDeviceLabel,
+    adminPhoneCount: cfg.adminAlertPhones.length,
+    adminPhonesMasked: cfg.adminAlertPhones.map(maskPhone),
+    notifyPath: '/api/oppo-sms/notify',
+  });
+});
+
+app.post('/api/oppo-sms/notify', async (req: Request, res: Response) => {
+  if (!checkRateLimit(oppoRateLimit, req.ip || 'local', 20)) {
+    res.status(429).json({ ok: false, error: 'Oppo A6X SMS rate limit reached. Please wait a minute.' });
+    return;
+  }
+
+  const cfg = getDispatchConfig();
+  const kind = ['voucher', 'satellite_alert', 'weather', 'test'].includes(String(req.body?.kind))
+    ? (String(req.body.kind) as 'voucher' | 'satellite_alert' | 'weather' | 'test')
+    : 'satellite_alert';
+  const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 480) : '';
+  const candidateRecipients = req.body?.recipients ?? req.body?.phones ?? req.body?.to;
+  const rawRecipients = Array.isArray(candidateRecipients)
+    ? candidateRecipients.map((v: unknown) => String(v)).join(',')
+    : typeof candidateRecipients === 'string'
+      ? candidateRecipients
+      : '';
+
+  if (!rawMessage) {
+    res.status(400).json({ ok: false, error: 'Notification message text is required.' });
+    return;
+  }
+
+  const explicitPhones = parseAdminPhoneList(rawRecipients);
+  const targets = explicitPhones.length > 0 ? explicitPhones : cfg.adminAlertPhones;
+  const prefix =
+    kind === 'satellite_alert'
+      ? '[SkyLink SAT ALERT]'
+      : kind === 'voucher'
+        ? '[SkyLink VOUCHER]'
+        : kind === 'weather'
+          ? '[SkyLink WEATHER]'
+          : `[${cfg.oppoDeviceLabel} TEST]`;
+  const smsText = `${prefix} ${rawMessage}`.slice(0, 520);
+  const priority = kind === 'satellite_alert' || kind === 'weather' ? 'high' : 'normal';
+
+  if (targets.length === 0) {
+    res.json({
+      ok: true,
+      delivered: false,
+      status: 'no_recipients',
+      device: cfg.oppoDeviceLabel,
+      preview: smsText,
+      reason: 'Add administrator NZ phone numbers in ADMIN_ALERT_PHONES (server env) or in the Oppo A6X Alerts field.',
+    });
+    return;
+  }
+
+  if (!cfg.smsRelayConfigured) {
+    res.json({
+      ok: true,
+      delivered: false,
+      status: 'not_configured',
+      device: cfg.oppoDeviceLabel,
+      recipients: targets.map(maskPhone),
+      recipientCount: targets.length,
+      preview: smsText,
+      nativeLink: `sms:${encodeURIComponent(targets[0])}?&body=${encodeURIComponent(smsText)}`,
+      reason: `Configure SMS_WEBHOOK_URL (your ${cfg.oppoDeviceLabel} Android HTTPS webhook) in server secrets for instant automated texting.`,
+    });
+    return;
+  }
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (cfg.smsWebhookToken) headers.Authorization = `Bearer ${cfg.smsWebhookToken}`;
+
+  let deliveredCount = 0;
+  let failedCount = 0;
+  for (const recipient of targets) {
+    try {
+      const hookRes = await fetch(cfg.smsWebhookUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          device: cfg.oppoDeviceLabel,
+          channel: 'android-sms-webhook',
+          kind,
+          priority,
+          to: recipient,
+          message: smsText,
+          timestamp: new Date().toISOString(),
+          source: 'skylink-command',
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (hookRes.ok) deliveredCount += 1;
+      else failedCount += 1;
+    } catch {
+      failedCount += 1;
+    }
+  }
+
+  res.json({
+    ok: true,
+    delivered: deliveredCount > 0,
+    status: deliveredCount === targets.length ? 'sent' : deliveredCount > 0 ? 'partial' : 'failed',
+    device: cfg.oppoDeviceLabel,
+    deliveredCount,
+    failedCount,
+    recipientCount: targets.length,
+    recipients: targets.map(maskPhone),
+    preview: smsText,
+  });
 });
 
 // ---------------- Live PayPal Subscriptions API ----------------
@@ -2651,6 +3046,417 @@ app.post('/api/ai/hybrid', async (req: Request, res: Response) => {
     toolEvents: execs.map((e) => e.event),
     clientAction,
   });
+});
+
+// ---------------- Documentation Bundle, Notion & Basecamp Sync ----------------
+const DOC_FILES = {
+  readme: {
+    id: 'readme' as const,
+    relPath: 'README.md',
+    filename: 'SKYLINK_README.md',
+    label: 'Project README',
+    format: 'Markdown',
+    mime: 'text/markdown; charset=utf-8',
+  },
+  manual: {
+    id: 'manual' as const,
+    relPath: 'MANUAL.md',
+    filename: 'SKYLINK_OPERATIONS_MANUAL.md',
+    label: 'Operations Manual',
+    format: 'Markdown',
+    mime: 'text/markdown; charset=utf-8',
+  },
+  notion: {
+    id: 'notion' as const,
+    relPath: path.join('docs', 'NOTION_IMPORT.md'),
+    filename: 'SKYLINK_NOTION_IMPORT.md',
+    label: 'Notion Import Package',
+    format: 'Markdown',
+    mime: 'text/markdown; charset=utf-8',
+  },
+  basecamp: {
+    id: 'basecamp' as const,
+    relPath: path.join('docs', 'BASECAMP_IMPORT.md'),
+    filename: 'SKYLINK_BASECAMP_IMPORT.md',
+    label: 'Basecamp Doc & Message',
+    format: 'Markdown',
+    mime: 'text/markdown; charset=utf-8',
+  },
+};
+
+function getDocsSyncConfig() {
+  const notionApiKey = (process.env.NOTION_API_KEY || '').trim();
+  const notionParentPageId = (process.env.NOTION_PARENT_PAGE_ID || '').trim();
+  const basecampToken = (process.env.BASECAMP_ACCESS_TOKEN || '').trim();
+  const basecampAccountId = (process.env.BASECAMP_ACCOUNT_ID || '').trim();
+  const basecampProjectId = (process.env.BASECAMP_PROJECT_ID || '').trim();
+  const basecampUserAgent =
+    (process.env.BASECAMP_USER_AGENT || '').trim() || 'SkyLink Command (docs-sync@localhost)';
+
+  return {
+    notionApiKey,
+    notionParentPageId,
+    notionConfigured: Boolean(notionApiKey),
+    notionParentConfigured: Boolean(notionParentPageId),
+    basecampToken,
+    basecampAccountId,
+    basecampProjectId,
+    basecampUserAgent,
+    basecampConfigured: Boolean(basecampToken && basecampAccountId && basecampProjectId),
+  };
+}
+
+function readDocFileContent(docId: keyof typeof DOC_FILES): { content: string; exists: boolean; bytes: number } {
+  const spec = DOC_FILES[docId];
+  const fullPath = path.resolve(__dirname, spec.relPath);
+  try {
+    if (fs.existsSync(fullPath)) {
+      const content = fs.readFileSync(fullPath, 'utf8');
+      return { content, exists: true, bytes: Buffer.byteLength(content, 'utf8') };
+    }
+  } catch {
+    // ignore read error
+  }
+  return { content: '', exists: false, bytes: 0 };
+}
+
+function markdownToSimpleHtml(md: string): string {
+  const lines = md.split(/\r?\n/);
+  const out: string[] = [];
+  let inList = false;
+  let inCode = false;
+
+  const closeList = () => {
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const raw of lines) {
+    if (raw.trim().startsWith('```')) {
+      closeList();
+      if (inCode) {
+        out.push('</pre>');
+        inCode = false;
+      } else {
+        out.push('<pre><code>');
+        inCode = true;
+      }
+      continue;
+    }
+    if (inCode) {
+      out.push(escapeHtml(raw) + '\n');
+      continue;
+    }
+    const line = raw.trim();
+    if (!line) {
+      closeList();
+      continue;
+    }
+    if (line.startsWith('### ')) {
+      closeList();
+      out.push(`<h3>${escapeHtml(line.slice(4))}</h3>`);
+    } else if (line.startsWith('## ')) {
+      closeList();
+      out.push(`<h2>${escapeHtml(line.slice(3))}</h2>`);
+    } else if (line.startsWith('# ')) {
+      closeList();
+      out.push(`<h1>${escapeHtml(line.slice(2))}</h1>`);
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      if (!inList) {
+        out.push('<ul>');
+        inList = true;
+      }
+      out.push(`<li>${escapeHtml(line.slice(2))}</li>`);
+    } else if (line.startsWith('---')) {
+      closeList();
+      out.push('<hr>');
+    } else {
+      closeList();
+      out.push(`<p>${escapeHtml(line)}</p>`);
+    }
+  }
+  closeList();
+  if (inCode) out.push('</pre>');
+  return out.join('\n');
+}
+
+function markdownToNotionBlocks(md: string): Array<Record<string, unknown>> {
+  const lines = md.split(/\r?\n/);
+  const blocks: Array<Record<string, unknown>> = [];
+
+  for (const raw of lines) {
+    if (blocks.length >= 95) break;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const text = trimmed.slice(0, 1800);
+    if (trimmed.startsWith('### ')) {
+      blocks.push({
+        object: 'block',
+        type: 'heading_3',
+        heading_3: { rich_text: [{ type: 'text', text: { content: text.slice(4) } }] },
+      });
+    } else if (trimmed.startsWith('## ')) {
+      blocks.push({
+        object: 'block',
+        type: 'heading_2',
+        heading_2: { rich_text: [{ type: 'text', text: { content: text.slice(3) } }] },
+      });
+    } else if (trimmed.startsWith('# ')) {
+      blocks.push({
+        object: 'block',
+        type: 'heading_1',
+        heading_1: { rich_text: [{ type: 'text', text: { content: text.slice(2) } }] },
+      });
+    } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+      blocks.push({
+        object: 'block',
+        type: 'bulleted_list_item',
+        bulleted_list_item: { rich_text: [{ type: 'text', text: { content: text.slice(2) } }] },
+      });
+    } else if (trimmed.startsWith('---')) {
+      blocks.push({ object: 'block', type: 'divider', divider: {} });
+    } else {
+      blocks.push({
+        object: 'block',
+        type: 'paragraph',
+        paragraph: { rich_text: [{ type: 'text', text: { content: text } }] },
+      });
+    }
+  }
+  return blocks;
+}
+
+app.get('/api/docs/status', (_req: Request, res: Response) => {
+  const cfg = getDocsSyncConfig();
+  const filesAvailable = (Object.keys(DOC_FILES) as Array<keyof typeof DOC_FILES>).map((key) => {
+    const meta = DOC_FILES[key];
+    const file = readDocFileContent(key);
+    return {
+      id: meta.id,
+      filename: meta.filename,
+      label: meta.label,
+      format: meta.format,
+      exists: file.exists,
+      bytes: file.bytes,
+    };
+  });
+
+  res.json({
+    notionConfigured: cfg.notionConfigured,
+    notionParentConfigured: cfg.notionParentConfigured,
+    basecampConfigured: cfg.basecampConfigured,
+    filesAvailable,
+  });
+});
+
+app.get('/api/docs/bundle', (req: Request, res: Response) => {
+  const idRaw = String(req.query.id || 'manual').toLowerCase();
+  const format = String(req.query.format || 'md').toLowerCase();
+  const download = String(req.query.download || '') === '1';
+
+  const id = (idRaw in DOC_FILES ? idRaw : 'manual') as keyof typeof DOC_FILES;
+  const spec = DOC_FILES[id];
+  const file = readDocFileContent(id);
+
+  if (!file.exists) {
+    res.status(404).json({ ok: false, error: `Document "${spec.relPath}" not found.` });
+    return;
+  }
+
+  if (format === 'html') {
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(
+      spec.label
+    )}</title><style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:860px;margin:40px auto;padding:0 24px;color:#0f172a;line-height:1.6}pre{background:#0f172a;color:#e2e8f0;padding:16px;border-radius:8px;overflow:auto}h1,h2,h3{margin-top:1.5em}hr{border:none;border-top:1px solid #cbd5e1;margin:2em 0}</style></head><body>${markdownToSimpleHtml(
+      file.content
+    )}</body></html>`;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (download) {
+      res.setHeader('Content-Disposition', `attachment; filename="${spec.filename.replace(/\.md$/i, '.html')}"`);
+    }
+    res.send(html);
+    return;
+  }
+
+  res.setHeader('Content-Type', spec.mime);
+  if (download) {
+    res.setHeader('Content-Disposition', `attachment; filename="${spec.filename}"`);
+  }
+  res.send(file.content);
+});
+
+app.post('/api/docs/notion/sync', async (req: Request, res: Response) => {
+  const cfg = getDocsSyncConfig();
+  const docIdRaw = String(req.body?.docId || 'notion').toLowerCase();
+  const docId = (docIdRaw in DOC_FILES ? docIdRaw : 'notion') as keyof typeof DOC_FILES;
+  const file = readDocFileContent(docId);
+
+  if (!file.exists) {
+    res.status(404).json({ ok: false, error: 'Documentation bundle not found on server.' });
+    return;
+  }
+
+  if (!cfg.notionConfigured || !cfg.notionParentConfigured) {
+    res.json({
+      ok: true,
+      synced: false,
+      status: 'not_configured',
+      downloadUrl: `/api/docs/bundle?id=notion&download=1`,
+      reason:
+        'Add NOTION_API_KEY and NOTION_PARENT_PAGE_ID in server secrets to push directly to Notion, or download SKYLINK_NOTION_IMPORT.md and import it in Notion (Settings → Import → Markdown).',
+    });
+    return;
+  }
+
+  try {
+    const title = `SkyLink Command — ${DOC_FILES[docId].label} (${new Date().toISOString().slice(0, 10)})`;
+    const notionRes = await fetch('https://api.notion.com/v1/pages', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.notionApiKey}`,
+        'Notion-Version': '2022-06-28',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        parent: { page_id: cfg.notionParentPageId },
+        properties: {
+          title: {
+            title: [{ type: 'text', text: { content: title } }],
+          },
+        },
+        children: markdownToNotionBlocks(file.content),
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+
+    const data = (await notionRes.json().catch(() => ({}))) as { url?: string; message?: string };
+    if (!notionRes.ok) {
+      res.status(502).json({
+        ok: false,
+        synced: false,
+        status: 'error',
+        error: data.message || `Notion API returned HTTP ${notionRes.status}.`,
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      synced: true,
+      status: 'synced',
+      pageUrl: data.url || null,
+      title,
+    });
+  } catch {
+    res.status(502).json({
+      ok: false,
+      synced: false,
+      status: 'error',
+      error: 'Unable to reach Notion API.',
+    });
+  }
+});
+
+app.post('/api/docs/basecamp/sync', async (req: Request, res: Response) => {
+  const cfg = getDocsSyncConfig();
+  const docIdRaw = String(req.body?.docId || 'basecamp').toLowerCase();
+  const docId = (docIdRaw in DOC_FILES ? docIdRaw : 'basecamp') as keyof typeof DOC_FILES;
+  const file = readDocFileContent(docId);
+
+  if (!file.exists) {
+    res.status(404).json({ ok: false, error: 'Documentation bundle not found on server.' });
+    return;
+  }
+
+  if (!cfg.basecampConfigured) {
+    res.json({
+      ok: true,
+      synced: false,
+      status: 'not_configured',
+      downloadUrl: `/api/docs/bundle?id=basecamp&format=html&download=1`,
+      reason:
+        'Add BASECAMP_ACCESS_TOKEN, BASECAMP_ACCOUNT_ID, and BASECAMP_PROJECT_ID in server secrets to post directly to Basecamp, or download the HTML export and paste it into a Basecamp Doc / Message Board.',
+    });
+    return;
+  }
+
+  try {
+    const projectUrl = `https://3.basecampapi.com/${encodeURIComponent(
+      cfg.basecampAccountId
+    )}/projects/${encodeURIComponent(cfg.basecampProjectId)}.json`;
+    const authHeaders = {
+      Authorization: `Bearer ${cfg.basecampToken}`,
+      'User-Agent': cfg.basecampUserAgent,
+      'Content-Type': 'application/json',
+    };
+
+    const projectRes = await fetch(projectUrl, { headers: authHeaders, signal: AbortSignal.timeout(9000) });
+    if (!projectRes.ok) {
+      res.status(502).json({
+        ok: false,
+        synced: false,
+        status: 'error',
+        error: `Basecamp project lookup returned HTTP ${projectRes.status}.`,
+      });
+      return;
+    }
+
+    const project = (await projectRes.json()) as {
+      dock?: Array<{ name?: string; id?: number; url?: string }>;
+    };
+    const board = project.dock?.find((tool) => tool.name === 'message_board');
+    if (!board?.id) {
+      res.status(502).json({
+        ok: false,
+        synced: false,
+        status: 'error',
+        error: 'Message Board tool is not enabled on the configured Basecamp project.',
+      });
+      return;
+    }
+
+    const subject = `SkyLink Command — ${DOC_FILES[docId].label} (${new Date().toISOString().slice(0, 10)})`;
+    const msgUrl = `https://3.basecampapi.com/${encodeURIComponent(
+      cfg.basecampAccountId
+    )}/buckets/${encodeURIComponent(cfg.basecampProjectId)}/message_boards/${board.id}/messages.json`;
+    const msgRes = await fetch(msgUrl, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        subject,
+        content: markdownToSimpleHtml(file.content),
+        status: 'active',
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+
+    const msgData = (await msgRes.json().catch(() => ({}))) as { app_url?: string };
+    if (!msgRes.ok) {
+      res.status(502).json({
+        ok: false,
+        synced: false,
+        status: 'error',
+        error: `Basecamp message post returned HTTP ${msgRes.status}.`,
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      synced: true,
+      status: 'synced',
+      messageUrl: msgData.app_url || null,
+      subject,
+    });
+  } catch {
+    res.status(502).json({
+      ok: false,
+      synced: false,
+      status: 'error',
+      error: 'Unable to reach Basecamp API.',
+    });
+  }
 });
 
 // ---------------- Static / Vite Middleware ----------------

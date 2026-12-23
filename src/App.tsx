@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Ban,
+  BookOpen,
   CheckCircle2,
   CloudRain,
   Copy,
@@ -70,8 +71,10 @@ import type {
   LogEntry,
   MapPalette,
   NetworkNode,
+  NvgConfig,
   NzGridPayload,
   NzWeatherPayload,
+  OppoSmsStatusPayload,
   OrbitalTrackPoint,
   QosSettings,
   RadarManifest,
@@ -94,6 +97,7 @@ import {
 import { AiHybridAgentView } from './components/AiHybridAgentView';
 import { BatchVoucherPrintModal } from './components/BatchVoucherPrintModal';
 import { NzOrbitalMap, SAT_COLORS } from './components/NzOrbitalMap';
+import { OperationsManualView } from './components/OperationsManualView';
 import { PayPalSubscriptionsPanel } from './components/PayPalSubscriptionsPanel';
 import { QrVoucherModal } from './components/QrVoucherModal';
 import { SatelliteSearchModal } from './components/SatelliteSearchModal';
@@ -105,6 +109,7 @@ const STORAGE_KEY = 'skylink-command-state-v2';
 interface PersistedState {
   theme: ThemeMode;
   mapPalette: MapPalette;
+  nvgConfig: NvgConfig;
   stationId: string;
   devices: ConnectedDevice[];
   vouchers: VoucherItem[];
@@ -136,6 +141,22 @@ export default function App() {
   const [mapPalette, setMapPalette] = useState<MapPalette>(
     initial.mapPalette === 'nightvision' ? 'nightvision' : 'standard'
   );
+  const [nvgConfig, setNvgConfig] = useState<NvgConfig>(() => ({
+    phosphor:
+      initial.nvgConfig?.phosphor === 'amber' || initial.nvgConfig?.phosphor === 'white'
+        ? initial.nvgConfig.phosphor
+        : 'green',
+    brightness:
+      typeof initial.nvgConfig?.brightness === 'number'
+        ? Math.max(70, Math.min(160, initial.nvgConfig.brightness))
+        : 112,
+    scanlineIntensity:
+      typeof initial.nvgConfig?.scanlineIntensity === 'number'
+        ? Math.max(0, Math.min(100, initial.nvgConfig.scanlineIntensity))
+        : 42,
+    vignette: initial.nvgConfig?.vignette !== false,
+  }));
+  const [oppoStatus, setOppoStatus] = useState<OppoSmsStatusPayload | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [telemetry, setTelemetry] = useState<TelemetryPoint[]>(generateInitialTelemetry);
   const [devices, setDevices] = useState<ConnectedDevice[]>(() =>
@@ -205,6 +226,8 @@ export default function App() {
   // Captive Portal Simulator
   const [selectedPlan, setSelectedPlan] = useState<'hour' | 'day' | 'week'>('day');
   const [voucherCode, setVoucherCode] = useState('');
+  const [portalEmail, setPortalEmail] = useState('');
+  const [portalReceiptStatus, setPortalReceiptStatus] = useState<string | null>(null);
   const [portalStatus, setPortalStatus] = useState<'idle' | 'processing' | 'connected'>('idle');
   const [deviceNameInput, setDeviceNameInput] = useState('Guest Phone');
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -260,6 +283,7 @@ export default function App() {
       const payload: PersistedState = {
         theme,
         mapPalette,
+        nvgConfig,
         stationId,
         devices,
         vouchers,
@@ -276,7 +300,18 @@ export default function App() {
     } catch {
       // Ignore quota/private mode errors
     }
-  }, [theme, mapPalette, stationId, devices, vouchers, transactions, nodes, logs, qosSettings, alertThresholds, customSatellites, aiMessages, subscriptions]);
+  }, [theme, mapPalette, nvgConfig, stationId, devices, vouchers, transactions, nodes, logs, qosSettings, alertThresholds, customSatellites, aiMessages, subscriptions]);
+
+  useEffect(() => {
+    fetch('/api/oppo-sms/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) setOppoStatus(data as OppoSmsStatusPayload);
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+  }, []);
 
   const station = useMemo(
     () => NZ_GROUND_STATIONS.find((s) => s.id === stationId) || NZ_GROUND_STATIONS[0],
@@ -588,6 +623,30 @@ export default function App() {
               // Silent background broadcast failure
             });
         }
+
+        if (alertThresholds.oppoSmsAutoAlert) {
+          fetch('/api/oppo-sms/notify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'satellite_alert',
+              recipients: alertThresholds.adminAlertPhones || '',
+              message: summary,
+            }),
+          })
+            .then((r) => r.json())
+            .then((res: { delivered?: boolean; device?: string; deliveredCount?: number }) => {
+              if (res.delivered) {
+                addLog(
+                  `${res.device || 'Oppo A6X'} SMS proximity alert sent to ${res.deliveredCount || 1} admin phone(s)`,
+                  'ok'
+                );
+              }
+            })
+            .catch(() => {
+              // Silent background SMS failure
+            });
+        }
       }
       satWasInZoneRef.current[sat.id] = inZone;
     }
@@ -599,6 +658,8 @@ export default function App() {
     alertThresholds.satRangeKm,
     alertThresholds.satElevationDeg,
     alertThresholds.telegramAutoAlerts,
+    alertThresholds.oppoSmsAutoAlert,
+    alertThresholds.adminAlertPhones,
     addLog,
     showToast,
   ]);
@@ -1103,9 +1164,11 @@ export default function App() {
       };
       setDevices((prev) => [newDev, ...prev]);
       if (chosen.price > 0) {
+        const orderId = `PP-${Math.floor(10000 + Math.random() * 89999)}X`;
+        const issuedCode = `SL-${Math.floor(1000 + Math.random() * 8999)}`;
         setTransactions((prev) => [
           {
-            id: `PP-${Math.floor(10000 + Math.random() * 89999)}X`,
+            id: orderId,
             device: newDev.name,
             plan: chosen.label,
             amount: chosen.price,
@@ -1116,6 +1179,56 @@ export default function App() {
           },
           ...prev,
         ]);
+        setVouchers((prev) => [
+          {
+            id: `v-auto-${now}`,
+            code: issuedCode,
+            duration: chosen.label,
+            durationMs: chosen.ms,
+            status: 'used',
+            created: 'Just now',
+            createdAt: now,
+            expiresAt: now + chosen.ms,
+            redeemedBy: newDev.name,
+          },
+          ...prev,
+        ]);
+
+        const cleanReceiptEmail = portalEmail.trim().toLowerCase();
+        if (cleanReceiptEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanReceiptEmail)) {
+          setPortalReceiptStatus(`Generating PDF ticket ${issuedCode} for ${cleanReceiptEmail}…`);
+          fetch('/api/dispatch/email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              to: cleanReceiptEmail,
+              code: issuedCode,
+              duration: chosen.label,
+              guestName: newDev.name,
+              note: `PayPal order ${orderId}`,
+              priceNzd: chosen.price,
+              attachPdf: true,
+            }),
+          })
+            .then((r) => r.json())
+            .then((res: { sent?: boolean; pdfFilename?: string; reason?: string }) => {
+              if (res.sent) {
+                setPortalReceiptStatus(`PDF voucher (${res.pdfFilename}) emailed to ${cleanReceiptEmail}.`);
+                addLog(`Emailed PDF voucher ${issuedCode} to ${cleanReceiptEmail} via Resend`, 'ok');
+              } else {
+                setPortalReceiptStatus(
+                  `Voucher ${issuedCode} ready — Resend keys not set yet (download PDF from Vouchers tab).`
+                );
+              }
+            })
+            .catch(() => {
+              setPortalReceiptStatus(`Voucher ${issuedCode} issued — email relay temporarily unreachable.`);
+            });
+        } else {
+          setPortalReceiptStatus(null);
+        }
+      } else {
+        setPortalReceiptStatus(null);
       }
       addLog(`Authorized ${newDev.name} (${chosen.label})`, 'ok');
       setPortalStatus('connected');
@@ -1132,6 +1245,7 @@ export default function App() {
     { id: 'payments', label: 'PayPal', icon: Receipt },
     { id: 'qos', label: 'VoWiFi', icon: PhoneCall },
     { id: 'portal', label: 'Portal', icon: Smartphone },
+    { id: 'manual', label: 'Manual', icon: BookOpen },
   ];
 
   const currentWeatherLabel = weather ? decodeWmoWeatherCode(weather.current.weatherCode).label : null;
@@ -1141,6 +1255,7 @@ export default function App() {
       <ToastBanner toast={toast} />
       <QrVoucherModal
         voucher={qrModalVoucher}
+        adminPhones={alertThresholds.adminAlertPhones}
         onClose={() => setQrModalVoucher(null)}
         onCopy={(code, label) => copyText(code, label || code)}
         onDispatched={(channel, recipient, code) => {
@@ -1318,6 +1433,8 @@ export default function App() {
                     onTogglePalette={() =>
                       setMapPalette((p) => (p === 'nightvision' ? 'standard' : 'nightvision'))
                     }
+                    nvgConfig={nvgConfig}
+                    onChangeNvgConfig={setNvgConfig}
                     alertRangeKm={alertThresholds.satRangeKm}
                     alertSatIds={alertSatIds}
                     initialViewport="nz"
@@ -1721,6 +1838,8 @@ export default function App() {
             onToggleMapPalette={() =>
               setMapPalette((p) => (p === 'nightvision' ? 'standard' : 'nightvision'))
             }
+            nvgConfig={nvgConfig}
+            onChangeNvgConfig={setNvgConfig}
             weatherLoading={weatherLoading}
             weatherError={weatherError}
             tleLoading={tleLoading}
@@ -2624,6 +2743,97 @@ export default function App() {
                         Send Test Telegram Alert
                       </button>
                     </div>
+
+                    {/* Oppo A6X Android SMS Notification Webhook Controls */}
+                    <div className="border-t border-slate-200 pt-3 dark:border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+                          <Smartphone className="h-3.5 w-3.5 text-amber-500" />
+                          {oppoStatus?.deviceLabel || 'Oppo A6X'} Android SMS
+                        </span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[9px] ${
+                            oppoStatus?.webhookConfigured
+                              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                              : 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          {oppoStatus?.webhookConfigured ? 'WEBHOOK ACTIVE' : 'ENV NEEDED'}
+                        </span>
+                      </div>
+
+                      <ToggleRow
+                        label="Oppo A6X Auto-SMS Alerts"
+                        desc="Text admin phones on satellite proximity passes via /api/oppo-sms/notify"
+                        enabled={Boolean(alertThresholds.oppoSmsAutoAlert)}
+                        onToggle={() =>
+                          setAlertThresholds((p) => ({
+                            ...p,
+                            oppoSmsAutoAlert: !p.oppoSmsAutoAlert,
+                          }))
+                        }
+                      />
+
+                      <div>
+                        <label
+                          htmlFor="oppo-admin-phones"
+                          className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                        >
+                          Admin Phone Number(s) (NZ or E.164)
+                        </label>
+                        <input
+                          id="oppo-admin-phones"
+                          type="text"
+                          value={alertThresholds.adminAlertPhones || ''}
+                          onChange={(e) =>
+                            setAlertThresholds((p) => ({ ...p, adminAlertPhones: e.target.value }))
+                          }
+                          placeholder="021 123 4567, +64271234567"
+                          className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-900 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-[#06090F] dark:text-white"
+                        />
+                        {oppoStatus && oppoStatus.adminPhoneCount > 0 && (
+                          <div className="mt-1 font-mono text-[10px] text-slate-400">
+                            Server defaults: {oppoStatus.adminPhonesMasked.join(', ')}
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const msg = `Test satellite warning (${station.name}) · ${alertThresholds.satRangeKm} km / ${alertThresholds.satElevationDeg}° armed.`;
+                          fetch('/api/oppo-sms/notify', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              kind: 'test',
+                              recipients: alertThresholds.adminAlertPhones || '',
+                              message: msg,
+                            }),
+                          })
+                            .then((r) => r.json())
+                            .then((res: { delivered?: boolean; deliveredCount?: number; recipientCount?: number; status?: string; reason?: string; device?: string }) => {
+                              if (res.delivered) {
+                                addLog(
+                                  `Sent test ${res.device || 'Oppo A6X'} SMS to ${res.deliveredCount}/${res.recipientCount} admin phone(s)`,
+                                  'ok'
+                                );
+                                showToast(`Test SMS sent via ${res.device || 'Oppo A6X'} webhook!`);
+                              } else {
+                                showToast(
+                                  res.reason || `Oppo A6X status: ${res.status || 'not configured'}`,
+                                  'info',
+                                  5600
+                                );
+                              }
+                            })
+                            .catch(() => showToast('Unable to reach Oppo A6X SMS route', 'error'));
+                        }}
+                        className="w-full rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+                      >
+                        Send Test {oppoStatus?.deviceLabel || 'Oppo A6X'} SMS
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2683,6 +2893,11 @@ export default function App() {
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     {deviceNameInput || 'Your device'} has been authorized on the gateway.
                   </p>
+                  {portalReceiptStatus && (
+                    <p className="mt-2 rounded-lg border border-sky-500/20 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-700 dark:text-sky-300">
+                      {portalReceiptStatus}
+                    </p>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveTab('dashboard')}
@@ -2806,6 +3021,20 @@ export default function App() {
                     </div>
                   </div>
 
+                  <div>
+                    <label htmlFor="portal-receipt-email" className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+                      Receipt Email for Auto PDF Voucher Ticket (optional)
+                    </label>
+                    <input
+                      id="portal-receipt-email"
+                      type="email"
+                      value={portalEmail}
+                      onChange={(e) => setPortalEmail(e.target.value)}
+                      placeholder="you@gmail.com (emails formatted PDF on PayPal purchase)"
+                      className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#06090F] dark:text-white"
+                    />
+                  </div>
+
                   <label className="flex items-start gap-2.5 text-xs text-slate-500 dark:text-slate-400">
                     <input
                       type="checkbox"
@@ -2835,6 +3064,15 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {activeTab === 'manual' && (
+          <OperationsManualView
+            station={station}
+            theme={theme}
+            rainFadeDb={weather?.linkImpact.fadeDb ?? 0.45}
+            onCopy={copyText}
+          />
+        )}
       </main>
 
       {/* Mobile Field-Operator Bottom Navigation (All 8 tabs scrollable) */}
@@ -2856,7 +3094,9 @@ export default function App() {
                     ? 'Codes'
                     : item.id === 'payments'
                       ? 'Pay'
-                      : item.label;
+                      : item.id === 'manual'
+                        ? 'Docs'
+                        : item.label;
           return (
             <button
               key={item.id}

@@ -9,6 +9,7 @@ import {
   EyeOff,
   Gauge,
   Globe2,
+  Layers,
   Map as MapIcon,
   MapPin,
   Orbit,
@@ -35,6 +36,7 @@ import type {
   AlertThresholds,
   GlobeViewMode,
   MapPalette,
+  NvgConfig,
   NzGridPayload,
   NzStation,
   NzWeatherPayload,
@@ -54,6 +56,7 @@ import {
 } from '../utils/orbital';
 import { EarthGlobe3D } from './EarthGlobe3D';
 import { NzOrbitalMap, SAT_COLORS } from './NzOrbitalMap';
+import { Orbital4DViewer } from './Orbital4DViewer';
 import { PolarSkyPlot } from './PolarSkyPlot';
 import { SatellitePassScheduleTable } from './SatellitePassScheduleTable';
 
@@ -77,6 +80,8 @@ export function SatelliteTelemetryView({
   theme,
   mapPalette,
   onToggleMapPalette,
+  nvgConfig,
+  onChangeNvgConfig,
   weatherLoading,
   weatherError,
   tleLoading,
@@ -104,6 +109,8 @@ export function SatelliteTelemetryView({
   theme: ThemeMode;
   mapPalette: MapPalette;
   onToggleMapPalette: () => void;
+  nvgConfig?: NvgConfig;
+  onChangeNvgConfig?: (next: NvgConfig) => void;
   weatherLoading: boolean;
   weatherError: string | null;
   tleLoading: boolean;
@@ -243,6 +250,18 @@ export function SatelliteTelemetryView({
             >
               <Globe2 className="h-3.5 w-3.5" />
               3D Globe
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('4d')}
+              className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
+                viewMode === '4d'
+                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              4D Studio
             </button>
           </div>
 
@@ -435,7 +454,17 @@ export function SatelliteTelemetryView({
       {/* Main Split Stage: 2D Tactical Radar Map / 3D Globe + Inspector */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          {viewMode === '3d' ? (
+          {viewMode === '4d' ? (
+            <Orbital4DViewer
+              station={station}
+              satelliteName={selectedSat?.name || 'STARLINK-NZ'}
+              elevationDeg={selectedState?.elevationDeg ?? 48}
+              rangeKm={selectedState?.rangeKm ?? 620}
+              rainFadeDb={weather?.linkImpact.fadeDb ?? 0.45}
+              theme={theme}
+              heightClass="h-[460px] sm:h-[520px]"
+            />
+          ) : viewMode === '3d' ? (
             <EarthGlobe3D
               satellites={satellites}
               liveStates={liveStates}
@@ -460,6 +489,8 @@ export function SatelliteTelemetryView({
               theme={theme}
               palette={mapPalette}
               onTogglePalette={onToggleMapPalette}
+              nvgConfig={nvgConfig}
+              onChangeNvgConfig={onChangeNvgConfig}
               alertRangeKm={alertThresholds.satRangeKm}
               alertSatIds={alertSatIds}
               initialViewport="nz"

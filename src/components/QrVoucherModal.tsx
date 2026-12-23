@@ -3,12 +3,14 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   Mail,
   MessageSquare,
   Printer,
   QrCode,
   Send,
+  Smartphone,
   X,
 } from 'lucide-react';
 import type { VoucherItem } from '../types';
@@ -18,6 +20,8 @@ type DispatchTab = 'qr' | 'sms' | 'email';
 interface DispatchStatus {
   smsRelayConfigured: boolean;
   emailRelayConfigured: boolean;
+  oppoDeviceLabel?: string;
+  adminPhoneCount?: number;
   nativeFallbackReady: boolean;
 }
 
@@ -25,6 +29,9 @@ interface DispatchOutcome {
   tone: 'ok' | 'info' | 'error';
   text: string;
   nativeLink?: string;
+  gmailComposeUrl?: string;
+  pdfUrl?: string;
+  pdfAttached?: boolean;
   normalizedTo?: string;
   preview?: string;
 }
@@ -40,11 +47,13 @@ function previewNormalizeNzPhone(raw: string): string {
 
 export function QrVoucherModal({
   voucher,
+  adminPhones,
   onClose,
   onCopy,
   onDispatched,
 }: {
   voucher: VoucherItem | null;
+  adminPhones?: string;
   onClose: () => void;
   onCopy: (code: string, label?: string) => void;
   onDispatched?: (channel: 'sms' | 'email', recipient: string, code: string) => void;
@@ -56,6 +65,7 @@ export function QrVoucherModal({
   const [guestName, setGuestName] = useState('');
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
+  const [oppoSending, setOppoSending] = useState(false);
   const [smsOutcome, setSmsOutcome] = useState<DispatchOutcome | null>(null);
   const [emailOutcome, setEmailOutcome] = useState<DispatchOutcome | null>(null);
 
@@ -70,7 +80,7 @@ export function QrVoucherModal({
         if (data) setDispatchStatus(data as DispatchStatus);
       })
       .catch(() => {
-        // Non-fatal: native sms:/mailto: links always work
+        // Non-fatal: native sms:/mailto: links and PDF ticket downloads always work
       });
   }, [voucher]);
 
@@ -81,6 +91,7 @@ export function QrVoucherModal({
   const isPhoneValid = /^\+[1-9]\d{6,14}$/.test(normalizedPhonePreview);
   const cleanEmail = email.trim().toLowerCase();
   const isEmailValid = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}$/.test(cleanEmail);
+  const deviceLabel = dispatchStatus?.oppoDeviceLabel || 'Oppo A6X';
 
   const smsBodyPreview = [
     `SkyLink NZ Wi-Fi Voucher (${voucher.duration})`,
@@ -115,6 +126,16 @@ export function QrVoucherModal({
     ? `mailto:${encodeURIComponent(cleanEmail)}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBodyPreview)}`
     : `mailto:?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBodyPreview)}`;
 
+  const gmailComposeHref = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+    isEmailValid ? cleanEmail : ''
+  )}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBodyPreview)}`;
+
+  const pdfDownloadUrl = `/api/dispatch/voucher-pdf?code=${encodeURIComponent(
+    voucher.code
+  )}&duration=${encodeURIComponent(voucher.duration)}${
+    guestName.trim() ? `&guestName=${encodeURIComponent(guestName.trim())}` : ''
+  }${note.trim() ? `&note=${encodeURIComponent(note.trim())}` : ''}`;
+
   const handleSendSms = async (e: React.FormEvent) => {
     e.preventDefault();
     if (sending) return;
@@ -145,7 +166,7 @@ export function QrVoucherModal({
       } else if (data.sent) {
         setSmsOutcome({
           tone: 'ok',
-          text: `Voucher ${voucher.code} queued to ${data.normalizedPhone || normalizedPhonePreview} via SMS relay.`,
+          text: `Voucher ${voucher.code} queued to ${data.normalizedPhone || normalizedPhonePreview} via ${deviceLabel} SMS webhook.`,
           nativeLink: data.nativeLink,
           normalizedTo: data.normalizedPhone,
           preview: data.preview,
@@ -154,9 +175,7 @@ export function QrVoucherModal({
       } else {
         setSmsOutcome({
           tone: 'info',
-          text:
-            data.reason ||
-            'Ready to open in your device SMS app or copy text below.',
+          text: data.reason || 'Ready to open in your device SMS app or copy text below.',
           nativeLink: data.nativeLink || directSmsHref,
           normalizedTo: data.normalizedPhone || normalizedPhonePreview,
           preview: data.preview || smsBodyPreview,
@@ -175,6 +194,53 @@ export function QrVoucherModal({
     }
   };
 
+  const handleNotifyOppoAdmin = async () => {
+    if (oppoSending) return;
+    setOppoSending(true);
+    setSmsOutcome(null);
+    try {
+      const res = await fetch('/api/oppo-sms/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'voucher',
+          recipients: adminPhones || '',
+          message: `Guest voucher ${voucher.code} (${voucher.duration})${
+            note.trim() ? ` · ${note.trim()}` : ''
+          } ready.`,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        delivered?: boolean;
+        recipientCount?: number;
+        deliveredCount?: number;
+        status?: string;
+        reason?: string;
+        error?: string;
+        nativeLink?: string;
+      };
+      if (!res.ok) {
+        setSmsOutcome({ tone: 'error', text: data.error || `Oppo A6X SMS failed (HTTP ${res.status}).` });
+      } else if (data.delivered) {
+        setSmsOutcome({
+          tone: 'ok',
+          text: `${deviceLabel} sent voucher alert to ${data.deliveredCount}/${data.recipientCount} admin phone(s).`,
+        });
+        onDispatched?.('sms', `${deviceLabel} Admin`, voucher.code);
+      } else {
+        setSmsOutcome({
+          tone: 'info',
+          text: data.reason || `${deviceLabel} webhook status: ${data.status || 'not configured'}.`,
+          nativeLink: data.nativeLink,
+        });
+      }
+    } catch {
+      setSmsOutcome({ tone: 'error', text: `Unable to reach ${deviceLabel} SMS notification route.` });
+    } finally {
+      setOppoSending(false);
+    }
+  };
+
   const handleSendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (sending) return;
@@ -190,12 +256,17 @@ export function QrVoucherModal({
           duration: voucher.duration,
           guestName: guestName.trim(),
           note: note.trim(),
+          attachPdf: true,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         sent?: boolean;
         email?: string;
         nativeLink?: string;
+        gmailComposeUrl?: string;
+        pdfUrl?: string;
+        pdfAttached?: boolean;
+        pdfFilename?: string;
         preview?: string;
         error?: string;
         reason?: string;
@@ -205,8 +276,13 @@ export function QrVoucherModal({
       } else if (data.sent) {
         setEmailOutcome({
           tone: 'ok',
-          text: `Voucher ${voucher.code} sent to ${data.email || cleanEmail} via Resend email relay.`,
+          text: `Emailed ${voucher.code}${
+            data.pdfAttached ? ` with attached PDF (${data.pdfFilename})` : ''
+          } to ${data.email || cleanEmail} via Resend API.`,
           nativeLink: data.nativeLink,
+          gmailComposeUrl: data.gmailComposeUrl || gmailComposeHref,
+          pdfUrl: data.pdfUrl || pdfDownloadUrl,
+          pdfAttached: data.pdfAttached,
           normalizedTo: data.email,
           preview: data.preview,
         });
@@ -214,10 +290,10 @@ export function QrVoucherModal({
       } else {
         setEmailOutcome({
           tone: 'info',
-          text:
-            data.reason ||
-            'Ready to open in your Mail app or copy formatted email below.',
+          text: data.reason || 'PDF ticket ready — download below or open in Gmail / Mail app.',
           nativeLink: data.nativeLink || directMailHref,
+          gmailComposeUrl: data.gmailComposeUrl || gmailComposeHref,
+          pdfUrl: data.pdfUrl || pdfDownloadUrl,
           normalizedTo: data.email || cleanEmail,
           preview: data.preview || emailBodyPreview,
         });
@@ -226,8 +302,10 @@ export function QrVoucherModal({
     } catch {
       setEmailOutcome({
         tone: 'info',
-        text: 'Server relay unreachable right now — use Open Mail App or Copy Email below.',
+        text: 'Email relay unreachable — download the PDF ticket or use Gmail / Mail App below.',
         nativeLink: directMailHref,
+        gmailComposeUrl: gmailComposeHref,
+        pdfUrl: pdfDownloadUrl,
         preview: emailBodyPreview,
       });
     } finally {
@@ -258,15 +336,15 @@ export function QrVoucherModal({
         {/* Mode Tabs */}
         <div className="no-print mt-4 grid grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 text-xs dark:border-slate-800 dark:bg-[#06090F]">
           {([
-            { id: 'qr', label: 'QR & Print', icon: QrCode },
+            { id: 'qr', label: 'QR & PDF', icon: QrCode },
             { id: 'sms', label: 'SMS', icon: MessageSquare },
-            { id: 'email', label: 'Email', icon: Mail },
+            { id: 'email', label: 'Google Email', icon: Mail },
           ] as const).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 font-medium transition-colors ${
+              className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 font-medium transition-colors whitespace-nowrap ${
                 tab === id
                   ? 'bg-white text-sky-600 shadow-sm dark:bg-[#0D131F] dark:text-sky-400'
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -278,7 +356,7 @@ export function QrVoucherModal({
           ))}
         </div>
 
-        {/* QR & Print Tab */}
+        {/* QR & PDF Tab */}
         {tab === 'qr' && (
           <div className="mt-4">
             <div className="flex justify-center rounded-xl border border-slate-200 bg-white p-4">
@@ -292,11 +370,11 @@ export function QrVoucherModal({
               </div>
             </div>
 
-            <div className="no-print mt-4 flex items-center gap-2">
+            <div className="no-print mt-4 grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => onCopy(voucher.code, 'voucher code')}
-                className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-200 whitespace-nowrap dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
+                className="flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-200 whitespace-nowrap dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
               >
                 <Copy className="h-3.5 w-3.5" />
                 Copy Code
@@ -304,23 +382,31 @@ export function QrVoucherModal({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 whitespace-nowrap"
+                className="flex items-center justify-center gap-2 rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 whitespace-nowrap"
               >
                 <Printer className="h-3.5 w-3.5" />
                 Print Ticket
               </button>
             </div>
+            <a
+              href={pdfDownloadUrl}
+              download={`skylink-voucher-${voucher.code.toLowerCase()}.pdf`}
+              className="no-print mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-500/20 dark:text-sky-300"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download Formatted PDF Ticket
+            </a>
           </div>
         )}
 
-        {/* SMS Tab */}
+        {/* SMS Tab (+ Oppo A6X Admin Alert Action) */}
         {tab === 'sms' && (
           <form onSubmit={handleSendSms} className="no-print mt-4 space-y-3">
             <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
               <span>
-                Relay:{' '}
+                {deviceLabel} Relay:{' '}
                 <strong className={dispatchStatus?.smsRelayConfigured ? 'text-emerald-600 dark:text-emerald-400' : 'text-sky-600 dark:text-sky-400'}>
-                  {dispatchStatus?.smsRelayConfigured ? 'Server Webhook Ready' : 'Device SMS + Copy Ready'}
+                  {dispatchStatus?.smsRelayConfigured ? 'Webhook Active' : 'Device SMS + Copy'}
                 </strong>
               </span>
               <span className="font-mono text-[10px]">NZ auto-format (+64)</span>
@@ -328,7 +414,7 @@ export function QrVoucherModal({
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                Mobile Number
+                Guest Mobile Number
               </label>
               <input
                 type="tel"
@@ -381,6 +467,16 @@ export function QrVoucherModal({
 
             <button
               type="button"
+              disabled={oppoSending}
+              onClick={handleNotifyOppoAdmin}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-300"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              {oppoSending ? `Texting ${deviceLabel}…` : `Notify Admin Phones (${deviceLabel} SMS)`}
+            </button>
+
+            <button
+              type="button"
               onClick={() => onCopy(smsBodyPreview, 'SMS text')}
               className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
             >
@@ -405,29 +501,29 @@ export function QrVoucherModal({
           </form>
         )}
 
-        {/* Email Tab */}
+        {/* Direct Google Email + Resend PDF Ticket Tab */}
         {tab === 'email' && (
           <form onSubmit={handleSendEmail} className="no-print mt-4 space-y-3">
             <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
               <span>
-                Relay:{' '}
+                Resend PDF Relay:{' '}
                 <strong className={dispatchStatus?.emailRelayConfigured ? 'text-emerald-600 dark:text-emerald-400' : 'text-sky-600 dark:text-sky-400'}>
-                  {dispatchStatus?.emailRelayConfigured ? 'Resend API Ready' : 'Mail App + Copy Ready'}
+                  {dispatchStatus?.emailRelayConfigured ? 'Active (PDF attached)' : 'Gmail + PDF ready'}
                 </strong>
               </span>
-              <span className="font-mono text-[10px]">HTML + Plaintext</span>
+              <span className="font-mono text-[10px]">HTML + PDF</span>
             </div>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                  Guest Email
+                  Client Email
                 </label>
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="guest@example.co.nz"
+                  placeholder="guest@gmail.com"
                   className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#06090F] dark:text-white"
                 />
               </div>
@@ -456,37 +552,66 @@ export function QrVoucherModal({
             />
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] dark:border-slate-800 dark:bg-[#06090F]">
-              <div className="mb-1 font-semibold text-slate-800 dark:text-slate-200">{emailSubject}</div>
+              <div className="mb-1 flex items-center justify-between gap-2 font-semibold text-slate-800 dark:text-slate-200">
+                <span className="truncate">{emailSubject}</span>
+                <span className="shrink-0 rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-600 dark:text-sky-300">
+                  PDF Attached
+                </span>
+              </div>
               <div className="whitespace-pre-wrap text-slate-600 dark:text-slate-400">{emailBodyPreview}</div>
             </div>
 
+            <button
+              type="submit"
+              disabled={sending || !isEmailValid}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {sending
+                ? 'Generating PDF & Emailing…'
+                : dispatchStatus?.emailRelayConfigured
+                  ? 'Send Formatted PDF via Resend'
+                  : 'Send Google Email / Prepare PDF Ticket'}
+            </button>
+
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="submit"
-                disabled={sending || !isEmailValid}
-                className="flex items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 disabled:opacity-50"
-              >
-                <Send className="h-3.5 w-3.5" />
-                {sending ? 'Sending…' : dispatchStatus?.emailRelayConfigured ? 'Send Email' : 'Prepare Email'}
-              </button>
               <a
-                href={directMailHref}
+                href={gmailComposeHref}
+                target="_blank"
+                rel="noreferrer"
                 onClick={() => isEmailValid && onDispatched?.('email', cleanEmail, voucher.code)}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-500/20 dark:text-sky-300"
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-500/20 dark:text-rose-300"
               >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Open Mail App
+                <Mail className="h-3.5 w-3.5" />
+                Open in Gmail
+              </a>
+              <a
+                href={pdfDownloadUrl}
+                download={`skylink-voucher-${voucher.code.toLowerCase()}.pdf`}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download PDF
               </a>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onCopy(`${emailSubject}\n\n${emailBodyPreview}`, 'email message')}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <Copy className="h-3.5 w-3.5" />
-              Copy Email Message
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <a
+                href={directMailHref}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Mail App
+              </a>
+              <button
+                type="button"
+                onClick={() => onCopy(`${emailSubject}\n\n${emailBodyPreview}`, 'email message')}
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy Text
+              </button>
+            </div>
 
             {emailOutcome && (
               <div
