@@ -71,7 +71,7 @@ Copy `.env.example` to your platform secrets manager or local `.env` file. Never
 | `GROQ_API_KEY` | Groq low-latency triage & failover |
 | `PAYPAL_ENV` | `sandbox` or `live` |
 | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID` | PayPal Billing API auth & webhook verification |
-| `PAYPAL_PLAN_WEEKLY`, `PAYPAL_PLAN_MONTHLY_CAMPER`, `PAYPAL_PLAN_MONTHLY_FAMILY` | PayPal subscription plan IDs |
+| `PAYPAL_PLAN_WEEKLY_STARTER`, `PAYPAL_PLAN_WEEKLY`, `PAYPAL_PLAN_MONTHLY_SOLO`, `PAYPAL_PLAN_MONTHLY_CAMPER`, `PAYPAL_PLAN_MONTHLY_FAMILY` | PayPal subscription plan IDs ($8/wk, $12/wk, $25/mo, $39/mo, $59/mo NZD) |
 | `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN` | Oppo A6X Android SMS Gateway / MacroDroid / Tasker HTTPS webhook |
 | `ADMIN_ALERT_PHONES`, `OPPO_DEVICE_LABEL` | Default admin NZ alert recipients & device label (`Oppo A6X`) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Automated formatted PDF voucher email dispatch via Resend |
@@ -96,7 +96,7 @@ Copy `.env.example` to your platform secrets manager or local `.env` file. Never
 | `POST /api/dispatch/email` | Resend email dispatch with base64 PDF attachment or Gmail/`mailto:` fallback |
 | `GET /api/oppo-sms/status` & `POST /api/oppo-sms/notify` | Oppo A6X Android SMS notification webhook (`recipients`, `phones`, or `to`) |
 | `GET /api/paypal/status` & `POST /api/paypal/subscriptions/*` | Live PayPal Subscriptions API |
-| `POST /api/ai/orchestrate` | 5-bot AI Orchestrator with OpenAI/Groq failover |
+| `GET /api/ai/status` & `POST /api/ai/hybrid` | 5-bot AI Orchestrator with OpenAI/Groq failover |
 | `GET /api/docs/status` | Notion, Basecamp, and local doc bundle status |
 | `GET /api/docs/bundle?id=readme\|manual\|notion\|basecamp&format=md\|html&download=1` | Export clean Markdown or HTML documentation |
 | `POST /api/docs/notion/sync` | Push documentation directly to Notion |

@@ -86,10 +86,15 @@ SkyLink Command triggers automated proximity alerts when any tracked satellite e
 
 ---
 
-## Chapter 5 — PayPal Subscriptions
+## Chapter 5 — PayPal Subscriptions (5 NZD Tiers)
 
-1. Configure `PAYPAL_ENV` (`sandbox` or `live`), `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, and plan IDs (`PAYPAL_PLAN_WEEKLY`, `PAYPAL_PLAN_MONTHLY_CAMPER`, `PAYPAL_PLAN_MONTHLY_FAMILY`) in server secrets.
-2. Open **PayPal** to inspect readiness, create live billing agreements, verify subscription status, and track recurring revenue alongside one-time voucher sales.
+1. Configure `PAYPAL_ENV` (`sandbox` or `live`), `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, and the 5 plan IDs in server secrets:
+   - `PAYPAL_PLAN_WEEKLY_STARTER` — Weekly Starter (`$8 NZD / week`, 1 device)
+   - `PAYPAL_PLAN_WEEKLY` — Weekly Unlimited (`$12 NZD / week`, 1–2 devices)
+   - `PAYPAL_PLAN_MONTHLY_SOLO` — Monthly Solo (`$25 NZD / month`, 2 devices)
+   - `PAYPAL_PLAN_MONTHLY_CAMPER` — Monthly Camper (`$39 NZD / month`, 4 devices)
+   - `PAYPAL_PLAN_MONTHLY_FAMILY` — Monthly Family & Pro (`$59 NZD / month`, up to 8 devices)
+2. Open **PayPal** to inspect readiness, create live billing agreements, verify subscription status, view Est. MRR & ARR, export subscriptions CSV, and track recurring revenue alongside one-time voucher sales.
 3. Point PayPal's webhook listener to `POST /api/paypal/webhook`.
 
 ---

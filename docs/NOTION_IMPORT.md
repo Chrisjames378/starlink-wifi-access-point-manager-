@@ -34,7 +34,7 @@
 - [ ] `OPENAI_API_KEY` (optional OpenAI orchestrator model)
 - [ ] `GROQ_API_KEY` (optional Groq fast-routing model)
 - [ ] `PAYPAL_ENV`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`
-- [ ] `PAYPAL_PLAN_WEEKLY`, `PAYPAL_PLAN_MONTHLY_CAMPER`, `PAYPAL_PLAN_MONTHLY_FAMILY`
+- [ ] `PAYPAL_PLAN_WEEKLY_STARTER` ($8/wk), `PAYPAL_PLAN_WEEKLY` ($12/wk), `PAYPAL_PLAN_MONTHLY_SOLO` ($25/mo), `PAYPAL_PLAN_MONTHLY_CAMPER` ($39/mo), `PAYPAL_PLAN_MONTHLY_FAMILY` ($59/mo)
 - [ ] `SMS_WEBHOOK_URL` & `SMS_WEBHOOK_TOKEN` (Oppo A6X Android SMS Gateway / MacroDroid / Tasker)
 - [ ] `ADMIN_ALERT_PHONES` (comma-separated NZ numbers) & `OPPO_DEVICE_LABEL=Oppo A6X`
 - [ ] `RESEND_API_KEY` & `EMAIL_FROM` (automatic formatted PDF voucher emails)

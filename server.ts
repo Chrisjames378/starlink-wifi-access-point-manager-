@@ -860,11 +860,22 @@ function getPayPalConfig() {
   const clientSecret = (process.env.PAYPAL_CLIENT_SECRET || '').trim();
   const webhookId = (process.env.PAYPAL_WEBHOOK_ID || '').trim();
   const baseUrl = mode === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
+  const planWeeklyStarter = (process.env.PAYPAL_PLAN_WEEKLY_STARTER || '').trim();
   const planWeekly = (process.env.PAYPAL_PLAN_WEEKLY || '').trim();
+  const planSolo = (process.env.PAYPAL_PLAN_MONTHLY_SOLO || '').trim();
   const planCamper = (process.env.PAYPAL_PLAN_MONTHLY_CAMPER || '').trim();
   const planFamily = (process.env.PAYPAL_PLAN_MONTHLY_FAMILY || '').trim();
 
   const plans = [
+    {
+      id: 'weekly-starter',
+      name: 'Weekly Starter',
+      billingCycle: 'week' as const,
+      priceNzd: 8,
+      description: 'Light browsing, email & VoWiFi · 1 device',
+      paypalPlanId: planWeeklyStarter,
+      paypalPlanIdConfigured: Boolean(planWeeklyStarter),
+    },
     {
       id: 'weekly-unlimited',
       name: 'Weekly Unlimited',
@@ -873,6 +884,15 @@ function getPayPalConfig() {
       description: 'Auto-renewing 7-day Starlink Wi-Fi pass · 1–2 devices',
       paypalPlanId: planWeekly,
       paypalPlanIdConfigured: Boolean(planWeekly),
+    },
+    {
+      id: 'monthly-solo',
+      name: 'Monthly Solo',
+      billingCycle: 'month' as const,
+      priceNzd: 25,
+      description: 'Budget 30-day remote work & VoWiFi plan · 2 devices',
+      paypalPlanId: planSolo,
+      paypalPlanIdConfigured: Boolean(planSolo),
     },
     {
       id: 'monthly-camper',
@@ -885,7 +905,7 @@ function getPayPalConfig() {
     },
     {
       id: 'monthly-family',
-      name: 'Monthly Family',
+      name: 'Monthly Family & Pro',
       billingCycle: 'month' as const,
       priceNzd: 59,
       description: 'Priority QoS & VoWiFi monthly plan · up to 8 devices',

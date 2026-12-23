@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Download,
   ExternalLink,
   RefreshCw,
   Repeat,
@@ -8,6 +9,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { PayPalStatusPayload, PayPalSubscriptionItem } from '../types';
 
 interface PayPalSubscriptionsPanelProps {
@@ -19,11 +21,27 @@ interface PayPalSubscriptionsPanelProps {
 
 const DEFAULT_PLANS = [
   {
+    id: 'weekly-starter',
+    name: 'Weekly Starter',
+    billingCycle: 'week' as const,
+    priceNzd: 8,
+    description: 'Light browsing, email & VoWiFi · 1 device',
+    paypalPlanIdConfigured: false,
+  },
+  {
     id: 'weekly-unlimited',
     name: 'Weekly Unlimited',
     billingCycle: 'week' as const,
     priceNzd: 12,
     description: 'Auto-renewing 7-day Starlink Wi-Fi pass · 1–2 devices',
+    paypalPlanIdConfigured: false,
+  },
+  {
+    id: 'monthly-solo',
+    name: 'Monthly Solo',
+    billingCycle: 'month' as const,
+    priceNzd: 25,
+    description: 'Budget 30-day remote work & VoWiFi plan · 2 devices',
     paypalPlanIdConfigured: false,
   },
   {
@@ -36,7 +54,7 @@ const DEFAULT_PLANS = [
   },
   {
     id: 'monthly-family',
-    name: 'Monthly Family',
+    name: 'Monthly Family & Pro',
     billingCycle: 'month' as const,
     priceNzd: 59,
     description: 'Priority QoS & VoWiFi monthly plan · up to 8 devices',
@@ -79,6 +97,13 @@ export function PayPalSubscriptionsPanel({
   const [verifyId, setVerifyId] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [verifyFeedback, setVerifyFeedback] = useState<{ tone: 'ok' | 'info' | 'error'; text: string } | null>(null);
+  const [projectedCounts, setProjectedCounts] = useState<Record<string, number>>({
+    'weekly-starter': 4,
+    'weekly-unlimited': 6,
+    'monthly-solo': 5,
+    'monthly-camper': 8,
+    'monthly-family': 3,
+  });
 
   const loadStatus = async () => {
     setLoadingStatus(true);
@@ -102,6 +127,26 @@ export function PayPalSubscriptionsPanel({
     (sum, s) => sum + (s.billingCycle === 'week' ? s.amountNzd * 4.33 : s.amountNzd),
     0
   );
+  const arrNzd = mrrNzd * 12;
+
+  const exportSubscriptionsCsv = () => {
+    const header = ['Subscription ID', 'Subscriber', 'Email', 'Plan', 'Cycle', 'Amount NZD', 'Status', 'Started', 'Next Billing', 'Source'];
+    const escape = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const rows = subscriptions.map((s) =>
+      [s.id, s.subscriberName, s.email, s.planName, s.billingCycle, s.amountNzd, s.status, s.startedAt, s.nextBilling, s.source]
+        .map(escape)
+        .join(',')
+    );
+    const csv = [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `skylink-paypal-subscriptions-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify(`Exported ${subscriptions.length} PayPal subscription record(s) to CSV`);
+  };
 
   const handleCreateSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -269,6 +314,12 @@ export function PayPalSubscriptionsPanel({
                 ${mrrNzd.toFixed(0)} <span className="text-[10px] text-slate-400">NZD/mo</span>
               </div>
             </div>
+            <div className="hidden text-right font-mono tabular-nums sm:block">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Est. ARR</div>
+              <div className="text-base font-semibold text-sky-600 dark:text-sky-400">
+                ${arrNzd.toFixed(0)} <span className="text-[10px] text-slate-400">NZD/yr</span>
+              </div>
+            </div>
             <button
               type="button"
               onClick={loadStatus}
@@ -281,8 +332,8 @@ export function PayPalSubscriptionsPanel({
           </div>
         </div>
 
-        {/* Plans Grid */}
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+        {/* 5-Tier Plans Grid */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {plans.map((plan) => {
             const active = selectedPlanId === plan.id;
             return (
@@ -412,10 +463,20 @@ export function PayPalSubscriptionsPanel({
 
       {/* Subscriber Table */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800/90 dark:bg-[#0D131F]">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
             Subscriptions ({activeSubs.length} active / {subscriptions.length} total)
           </h4>
+          {subscriptions.length > 0 && (
+            <button
+              type="button"
+              onClick={exportSubscriptionsCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Download className="h-3 w-3" />
+              Export CSV
+            </button>
+          )}
         </div>
         {subscriptions.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-300 py-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
@@ -480,6 +541,106 @@ export function PayPalSubscriptionsPanel({
             </table>
           </div>
         )}
+      </div>
+
+      {/* 5-Tier Revenue & Subscriber Forecaster */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800/90 dark:bg-[#0D131F]">
+        {(() => {
+          const chartData = plans.map((p) => {
+            const count = projectedCounts[p.id] ?? 0;
+            const monthlyUnit = p.billingCycle === 'week' ? p.priceNzd * 4.33 : p.priceNzd;
+            return {
+              id: p.id,
+              name: p.name.replace('Monthly ', '').replace('Weekly ', 'Wk '),
+              fullName: p.name,
+              priceLabel: `$${p.priceNzd}/${p.billingCycle === 'week' ? 'wk' : 'mo'}`,
+              count,
+              monthlyRev: Math.round(count * monthlyUnit),
+            };
+          });
+          const totalSubs = chartData.reduce((s, d) => s + d.count, 0);
+          const projMrr = chartData.reduce((s, d) => s + d.monthlyRev, 0);
+          const projArr = projMrr * 12;
+          const arpu = totalSubs > 0 ? projMrr / totalSubs : 0;
+
+          return (
+            <>
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    5-Tier Pricing Revenue Forecaster (NZD)
+                  </h4>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Adjust expected active subscribers per tier to model monthly recurring revenue (weekly plans normalized ×4.33).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums text-xs">
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400">MRR </span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">${projMrr.toLocaleString()}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400">ARR </span>
+                    <span className="font-semibold text-sky-600 dark:text-sky-400">${projArr.toLocaleString()}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 dark:text-slate-400">ARPU </span>
+                    <span className="font-semibold text-slate-900 dark:text-white">${arpu.toFixed(1)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-[1fr_1.2fr]">
+                <div className="space-y-2.5">
+                  {chartData.map((row) => (
+                    <label key={row.id} className="block text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-slate-700 dark:text-slate-200">
+                          {row.fullName} <span className="font-mono text-[11px] text-slate-400">{row.priceLabel}</span>
+                        </span>
+                        <span className="font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+                          {row.count} subs · ${row.monthlyRev}/mo
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={40}
+                        step={1}
+                        value={row.count}
+                        onChange={(e) =>
+                          setProjectedCounts((prev) => ({ ...prev, [row.id]: Number(e.target.value) }))
+                        }
+                        className="mt-1 h-1.5 w-full cursor-pointer accent-sky-500"
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                <div className="h-[220px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" vertical={false} />
+                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} tickFormatter={(v) => `$${v}`} />
+                      <Tooltip
+                        formatter={(value: number) => [`$${value} NZD/mo`, 'Projected']}
+                        contentStyle={{
+                          backgroundColor: '#0A0F1A',
+                          borderColor: '#334155',
+                          borderRadius: '8px',
+                          fontSize: '12px',
+                          color: '#f1f5f9',
+                        }}
+                      />
+                      <Bar dataKey="monthlyRev" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </>
+          );
+        })()}
       </div>
     </div>
   );

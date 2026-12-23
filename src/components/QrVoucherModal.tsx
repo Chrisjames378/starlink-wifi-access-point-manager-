@@ -45,6 +45,32 @@ function previewNormalizeNzPhone(raw: string): string {
   return cleaned;
 }
 
+function inferVoucherPriceNzd(duration: string): number | undefined {
+  const d = duration.toLowerCase();
+  if (/free|comp|trial|demo/.test(d)) return undefined;
+  const numMatch = d.match(/(\d+(\.\d+)?)/);
+  const qty = numMatch ? Number(numMatch[1]) : 1;
+  if (/min/.test(d)) return 1;
+  if (/hour|hr/.test(d)) {
+    if (qty <= 1) return 2;
+    if (qty <= 3) return 4;
+    if (qty <= 12) return 5;
+    if (qty <= 24) return 5;
+    return 8;
+  }
+  if (/week|wk/.test(d)) return qty >= 2 ? 12 * qty : 12;
+  if (/month|mo/.test(d)) return qty >= 2 ? 39 * qty : 39;
+  if (/day/.test(d)) {
+    if (qty <= 1) return 5;
+    if (qty <= 3) return 9;
+    if (qty <= 7) return 12;
+    if (qty <= 14) return 22;
+    if (qty <= 31) return 39;
+    return 59;
+  }
+  return undefined;
+}
+
 export function QrVoucherModal({
   voucher,
   adminPhones,
@@ -130,9 +156,12 @@ export function QrVoucherModal({
     isEmailValid ? cleanEmail : ''
   )}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBodyPreview)}`;
 
+  const inferredPriceNzd = inferVoucherPriceNzd(voucher.duration);
   const pdfDownloadUrl = `/api/dispatch/voucher-pdf?code=${encodeURIComponent(
     voucher.code
   )}&duration=${encodeURIComponent(voucher.duration)}${
+    inferredPriceNzd ? `&price=${encodeURIComponent(String(inferredPriceNzd))}` : ''
+  }${
     guestName.trim() ? `&guestName=${encodeURIComponent(guestName.trim())}` : ''
   }${note.trim() ? `&note=${encodeURIComponent(note.trim())}` : ''}`;
 
@@ -256,6 +285,7 @@ export function QrVoucherModal({
           duration: voucher.duration,
           guestName: guestName.trim(),
           note: note.trim(),
+          priceNzd: inferredPriceNzd,
           attachPdf: true,
         }),
       });
@@ -320,7 +350,9 @@ export function QrVoucherModal({
           <div>
             <h3 className="text-base font-semibold">Wi-Fi Access Voucher</h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              SkyLink NZ · {voucher.duration} · <span className="font-mono text-sky-600 dark:text-sky-400">{voucher.code}</span>
+              SkyLink NZ · {voucher.duration}
+              {inferredPriceNzd ? ` ($${inferredPriceNzd.toFixed(2)} NZD)` : ''} ·{' '}
+              <span className="font-mono text-sky-600 dark:text-sky-400">{voucher.code}</span>
             </p>
           </div>
           <button

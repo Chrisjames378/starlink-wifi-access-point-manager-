@@ -338,10 +338,12 @@ export function Orbital4DViewer({
   const [showBeam, setShowBeam] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [speed, setSpeed] = useState<0.5 | 1 | 3>(1);
 
   const stateRef = useRef({
     isPlaying,
     timeOffsetMin,
+    speed,
     showRibbon,
     showRainVolume,
     showBeam,
@@ -355,6 +357,9 @@ export function Orbital4DViewer({
   useEffect(() => {
     stateRef.current.timeOffsetMin = timeOffsetMin;
   }, [timeOffsetMin]);
+  useEffect(() => {
+    stateRef.current.speed = speed;
+  }, [speed]);
   useEffect(() => {
     stateRef.current.showRibbon = showRibbon;
   }, [showRibbon]);
@@ -514,6 +519,20 @@ export function Orbital4DViewer({
     contactShadow.position.y = 0.02;
     scene.add(contactShadow);
 
+    // Calibrated ground elevation ring (300 km alert perimeter scale)
+    const ringGeo = new THREE.RingGeometry(10.8, 10.95, 72);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: isDark ? 0x38bdf8 : 0x0284c7,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const horizonRing = new THREE.Mesh(ringGeo, ringMat);
+    horizonRing.rotation.x = -Math.PI / 2;
+    horizonRing.position.y = 0.03;
+    scene.add(horizonRing);
+
     // Grounded Phased-Array Dish Station
     const { group: dishGroup, dishHead } = buildPhasedArrayDishGroup(isDark);
     scene.add(dishGroup);
@@ -609,6 +628,7 @@ export function Orbital4DViewer({
     let frameId = 0;
     let simMinutes = stateRef.current.timeOffsetMin;
     let lastNow = performance.now();
+    let lastUiSync = 0;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -638,9 +658,12 @@ export function Orbital4DViewer({
 
       const s = stateRef.current;
       if (s.isPlaying) {
-        simMinutes += dt * 4.5;
+        simMinutes += dt * 4.5 * s.speed;
         if (simMinutes > 60) simMinutes = -30;
-        // sync slider only ~6Hz via state update isn't needed every frame, keep smooth 3D
+        if (now - lastUiSync > 250) {
+          lastUiSync = now;
+          setTimeOffsetMin(Math.round(simMinutes));
+        }
       } else {
         simMinutes = s.timeOffsetMin;
       }
@@ -803,6 +826,20 @@ export function Orbital4DViewer({
                   className="h-1.5 flex-1 cursor-pointer accent-sky-400"
                 />
               </label>
+              <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-slate-900 p-0.5 font-mono text-[10px]">
+                {([0.5, 1, 3] as const).map((sp) => (
+                  <button
+                    key={sp}
+                    type="button"
+                    onClick={() => setSpeed(sp)}
+                    className={`rounded px-1.5 py-0.5 ${
+                      speed === sp ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {sp}×
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Camera Presets */}

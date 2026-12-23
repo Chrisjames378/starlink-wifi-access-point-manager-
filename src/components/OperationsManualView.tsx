@@ -13,11 +13,11 @@ import {
   Send,
   X,
 } from 'lucide-react';
-import hero4dOrbitalImg from '../assets/images/hero_4d_orbital_nz_1798007787213.jpg';
-import dish3dCutawayImg from '../assets/images/dish_3d_cutaway_1798007789527.jpg';
-import weather4dRadarImg from '../assets/images/weather_4d_radar_cube_1798007788657.jpg';
-import campground3dHeatmapImg from '../assets/images/campground_3d_heatmap_1798007789282.jpg';
-import aiOrchestrator3dImg from '../assets/images/ai_orchestrator_3d_topology_1798007790278.jpg';
+import hero4dOrbitalImg from '../assets/images/hero_4d_orbital_nz_1798016799095.jpg';
+import dish3dCutawayImg from '../assets/images/dish_3d_cutaway_1798016799931.jpg';
+import weather4dRadarImg from '../assets/images/weather_4d_radar_cube_1798016800656.jpg';
+import campground3dHeatmapImg from '../assets/images/campground_3d_heatmap_1798016800624.jpg';
+import aiOrchestrator3dImg from '../assets/images/ai_orchestrator_3d_topology_1798016800435.jpg';
 import type { DocsSyncStatusPayload, NzStation, ThemeMode } from '../types';
 import { Orbital4DViewer } from './Orbital4DViewer';
 
@@ -162,7 +162,9 @@ const MANUAL_CHAPTERS: ManualChapter[] = [
       'PAYPAL_CLIENT_ID',
       'PAYPAL_CLIENT_SECRET',
       'PAYPAL_WEBHOOK_ID',
+      'PAYPAL_PLAN_WEEKLY_STARTER',
       'PAYPAL_PLAN_WEEKLY',
+      'PAYPAL_PLAN_MONTHLY_SOLO',
       'PAYPAL_PLAN_MONTHLY_CAMPER',
       'PAYPAL_PLAN_MONTHLY_FAMILY',
     ],
@@ -265,6 +267,18 @@ export function OperationsManualView({
   const [selectedChapterId, setSelectedChapterId] = useState<string>('ch-arch');
   const [lightboxPlate, setLightboxPlate] = useState<ManualPlate | null>(null);
   const [docsStatus, setDocsStatus] = useState<DocsSyncStatusPayload | null>(null);
+  const [health, setHealth] = useState<{
+    ai?: {
+      openai?: { configured?: boolean; model?: string };
+      groq?: { configured?: boolean; model?: string };
+      hybridActive?: boolean;
+    };
+    telegram?: { configured?: boolean };
+    discord?: { configured?: boolean };
+    dispatch?: { smsRelayConfigured?: boolean; emailRelayConfigured?: boolean };
+    paypal?: { configured?: boolean; mode?: string };
+    caches?: { satellitesCached?: number };
+  } | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [syncingTarget, setSyncingTarget] = useState<'notion' | 'basecamp' | null>(null);
   const [syncFeedback, setSyncFeedback] = useState<{
@@ -278,10 +292,16 @@ export function OperationsManualView({
   const loadDocsStatus = async () => {
     setLoadingStatus(true);
     try {
-      const res = await fetch('/api/docs/status');
-      if (res.ok) {
-        const data = (await res.json()) as DocsSyncStatusPayload;
+      const [docsRes, healthRes] = await Promise.all([
+        fetch('/api/docs/status'),
+        fetch('/api/health'),
+      ]);
+      if (docsRes.ok) {
+        const data = (await docsRes.json()) as DocsSyncStatusPayload;
         setDocsStatus(data);
+      }
+      if (healthRes.ok) {
+        setHealth(await healthRes.json());
       }
     } catch {
       // keep silent fallback
@@ -583,6 +603,60 @@ export function OperationsManualView({
                 </a>
               )}
             </div>
+          </div>
+        )}
+
+        {health && (
+          <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <h3 className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+              Live Service Readiness (/api/health)
+            </h3>
+            <dl className="mt-2.5 grid grid-cols-2 gap-x-6 gap-y-2 text-xs sm:grid-cols-3 lg:grid-cols-6">
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">AI Engine</dt>
+                <dd className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                  {health.ai?.openai?.configured && health.ai?.groq?.configured
+                    ? 'OpenAI + Groq'
+                    : health.ai?.openai?.configured
+                      ? 'OpenAI'
+                      : health.ai?.groq?.configured
+                        ? 'Groq'
+                        : 'Local Fallback'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">Telegram Bot</dt>
+                <dd className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                  {health.telegram?.configured ? 'Configured' : 'Env Required'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">Discord Bot</dt>
+                <dd className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                  {health.discord?.configured ? 'Configured' : 'Env Required'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">Oppo A6X SMS</dt>
+                <dd className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                  {health.dispatch?.smsRelayConfigured ? 'Webhook Live' : 'App Fallback'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">Resend Email</dt>
+                <dd className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                  {health.dispatch?.emailRelayConfigured ? 'API Live' : 'Gmail + PDF'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">PayPal Billing</dt>
+                <dd className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                  {health.paypal?.configured
+                    ? `Live (${health.paypal.mode || 'api'})`
+                    : `${(health.paypal?.mode || 'sandbox').toUpperCase()} Ready`}
+                </dd>
+              </div>
+            </dl>
           </div>
         )}
       </section>
