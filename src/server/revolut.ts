@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 
 type RawBodyRequest = Request & { rawBody?: Buffer };
@@ -156,8 +156,13 @@ async function persistVerifiedEvent(event: Record<string, unknown>): Promise<'in
     throw new Error('payment_event_store_not_configured');
   }
 
-  const eventId = typeof event.id === 'string' ? event.id : typeof event.event_id === 'string' ? event.event_id : '';
-  if (!eventId || eventId.length > 200) throw new Error('invalid_provider_event_id');
+  const suppliedEventId = typeof event.id === 'string' ? event.id : typeof event.event_id === 'string' ? event.event_id : '';
+  // Revolut Merchant order webhooks identify the event by event + order_id and
+  // do not include a universal event ID. Hash the exact signed raw payload as
+  // a stable idempotency key when the provider omits one.
+  const eventId = suppliedEventId;
+  const safeEventId = eventId || createHash('sha256').update(JSON.stringify(event)).digest('hex');
+  if (safeEventId.length > 200) throw new Error('invalid_provider_event_id');
 
   const eventType = typeof event.event === 'string'
     ? event.event
@@ -180,7 +185,7 @@ async function persistVerifiedEvent(event: Record<string, unknown>): Promise<'in
         Prefer: 'resolution=ignore-duplicates,return=minimal',
       },
       body: JSON.stringify({
-        provider_event_id: eventId,
+        provider_event_id: safeEventId,
         event_type: eventType.slice(0, 120),
         resource_id: resourceId,
         verification_status: 'verified',
