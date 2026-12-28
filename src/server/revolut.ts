@@ -5,6 +5,8 @@ type RawBodyRequest = Request & { rawBody?: Buffer };
 
 const router = Router();
 const API_VERSION = process.env.REVOLUT_API_VERSION?.trim() || '2026-10-06';
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\\/$/, '');
+const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
 function getConfig() {
   const mode = (process.env.REVOLUT_ENV || 'sandbox').trim().toLowerCase() === 'live' ? 'live' : 'sandbox';
@@ -12,10 +14,11 @@ function getConfig() {
   const signingSecret = (process.env.REVOLUT_WEBHOOK_SIGNING_SECRET || '').trim();
   const checkoutEnabled = process.env.REVOLUT_CHECKOUT_ENABLED === 'true';
   const liveApproved = process.env.REVOLUT_LIVE_PAYMENTS_APPROVED === 'true';
+  const eventStoreConfigured = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
   const baseUrl = mode === 'live'
     ? 'https://merchant.revolut.com'
     : 'https://sandbox-merchant.revolut.com';
-  return { mode, apiKey, signingSecret, checkoutEnabled, liveApproved, baseUrl };
+  return { mode, apiKey, signingSecret, checkoutEnabled, liveApproved, baseUrl, eventStoreConfigured };
 }
 
 function getPlanPriceMinor(planCode: string): number | null {
@@ -64,8 +67,10 @@ router.get('/status', (_req: Request, res: Response) => {
     configured: Boolean(config.apiKey && config.signingSecret),
     checkoutEnabled: config.checkoutEnabled && (config.mode === 'sandbox' || config.liveApproved),
     livePaymentsApproved: config.mode === 'live' && config.liveApproved,
-    durableWebhookProcessing: false,
-    note: 'Payment events are not yet connected to the durable Supabase event store; entitlements remain disabled.',
+    durableWebhookProcessing: config.eventStoreConfigured,
+    note: config.eventStoreConfigured
+      ? 'Verified webhook events can be durably recorded. Subscription entitlements still require reconciliation.'
+      : 'Payment events are not yet connected to the durable Supabase event store; entitlements remain disabled.',
   });
 });
 
@@ -146,21 +151,93 @@ router.post('/orders', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/webhook', (req: RawBodyRequest, res: Response) => {
+async function persistVerifiedEvent(event: Record<string, unknown>): Promise<'inserted' | 'duplicate'> {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error('payment_event_store_not_configured');
+  }
+
+  const eventId = typeof event.id === 'string' ? event.id : typeof event.event_id === 'string' ? event.event_id : '';
+  if (!eventId || eventId.length > 200) throw new Error('invalid_provider_event_id');
+
+  const eventType = typeof event.event === 'string'
+    ? event.event
+    : typeof event.type === 'string'
+      ? event.type
+      : 'unknown';
+  const resource = event.order_id ?? event.resource_id ?? (event.order && typeof event.order === 'object'
+    ? (event.order as Record<string, unknown>).id
+    : undefined);
+  const resourceId = typeof resource === 'string' ? resource.slice(0, 200) : null;
+
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/skylink_revolut_events?on_conflict=provider_event_id`,
+    {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=ignore-duplicates,return=minimal',
+      },
+      body: JSON.stringify({
+        provider_event_id: eventId,
+        event_type: eventType.slice(0, 120),
+        resource_id: resourceId,
+        verification_status: 'verified',
+        processing_status: 'received',
+        payload: event,
+      }),
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+  if (!response.ok) throw new Error(`payment_event_store_http_${response.status}`);
+  return response.status === 201 ? 'inserted' : 'duplicate';
+}
+
+router.post('/webhook', async (req: RawBodyRequest, res: Response) => {
   const config = getConfig();
   if (!config.signingSecret || !verifyWebhook(req, config.signingSecret)) {
     res.status(401).json({ error: 'invalid_revolut_webhook_signature' });
     return;
   }
+  if (!config.eventStoreConfigured) {
+    res.status(503).json({
+      error: 'payment_event_store_not_configured',
+      verified: true,
+      processed: false,
+      entitlementActivated: false,
+    });
+    return;
+  }
 
-  // Deliberately fail closed until the dedicated Supabase event store is connected.
-  // Returning 503 asks Revolut to retry instead of silently acknowledging lost payment events.
-  res.status(503).json({
-    error: 'payment_event_store_not_configured',
-    verified: true,
-    processed: false,
-    entitlementActivated: false,
-  });
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    res.status(400).json({ error: 'invalid_webhook_payload' });
+    return;
+  }
+
+  try {
+    const result = await persistVerifiedEvent(req.body as Record<string, unknown>);
+    res.status(200).json({
+      received: true,
+      verified: true,
+      persisted: true,
+      duplicate: result === 'duplicate',
+      processed: false,
+      entitlementActivated: false,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'unknown';
+    if (message === 'invalid_provider_event_id') {
+      res.status(400).json({ error: 'missing_provider_event_id' });
+      return;
+    }
+    res.status(503).json({
+      error: 'payment_event_persistence_failed',
+      verified: true,
+      processed: false,
+      entitlementActivated: false,
+    });
+  }
 });
 
 export { router as revolutRouter };
