@@ -17,6 +17,7 @@ export interface CustomerAuthConfig {
 }
 
 const VALID_ROLES = new Set<SkyLinkOrgRole>(['owner', 'admin', 'operator', 'viewer', 'billing']);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function resolveCustomerSession(
   accessToken: string,
@@ -64,9 +65,14 @@ export async function resolveCustomerSession(
 
   const rows = await membershipResponse.json() as Array<{ organization_id?: unknown; role?: unknown }>;
   if (!Array.isArray(rows)) throw new Error('invalid_customer_membership_response');
+  const seenOrganizations = new Set<string>();
   const memberships = rows.flatMap((row) => {
-    if (typeof row.organization_id !== 'string' || typeof row.role !== 'string' || !VALID_ROLES.has(row.role as SkyLinkOrgRole)) return [];
-    return [{ organizationId: row.organization_id, role: row.role as SkyLinkOrgRole }];
+    if (typeof row.organization_id !== 'string' || !UUID_PATTERN.test(row.organization_id)) return [];
+    if (typeof row.role !== 'string' || !VALID_ROLES.has(row.role as SkyLinkOrgRole)) return [];
+    const normalizedId = row.organization_id.toLowerCase();
+    if (seenOrganizations.has(normalizedId)) return [];
+    seenOrganizations.add(normalizedId);
+    return [{ organizationId: normalizedId, role: row.role as SkyLinkOrgRole }];
   });
 
   return {
