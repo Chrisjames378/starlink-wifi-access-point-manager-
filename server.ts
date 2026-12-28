@@ -2107,10 +2107,21 @@ app.post('/api/paypal/subscriptions/verify', async (req: Request, res: Response)
 
 app.post('/api/paypal/webhook', async (req: Request, res: Response) => {
   const cfg = getPayPalConfig();
+
+  // Fail closed: never acknowledge or process billing events without a configured
+  // PayPal API credential pair and webhook ID for signature verification.
+  if (!cfg.configured || !cfg.webhookConfigured || !cfg.webhookId) {
+    res.status(503).json({
+      ok: false,
+      error: 'PayPal webhook verification is not configured. Event was not accepted.',
+    });
+    return;
+  }
+
   const eventType = String(req.body?.event_type || '');
   const resource = req.body?.resource && typeof req.body.resource === 'object' ? req.body.resource : {};
 
-  if (cfg.configured && cfg.webhookConfigured) {
+  {
     try {
       const token = await getPayPalAccessToken();
       if (!token) {
@@ -2146,7 +2157,7 @@ app.post('/api/paypal/webhook', async (req: Request, res: Response) => {
   }
 
   console.log(`[PayPal Webhook] ${eventType || 'UNKNOWN'} · id=${String((resource as { id?: string }).id || 'n/a')}`);
-  res.json({ ok: true, received: true, eventType, verified: cfg.configured && cfg.webhookConfigured });
+  res.json({ ok: true, received: true, eventType, verified: true, processed: false, note: 'Signature verified. Durable idempotent event processing and entitlement updates are not enabled yet.' });
 });
 
 // ---------------- System Health Diagnostics ----------------
