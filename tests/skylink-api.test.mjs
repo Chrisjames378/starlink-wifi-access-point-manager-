@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createSkyLinkApi, SkyLinkApiError } from '../src/client/skylink-api.js';
+import { createSkyLinkApi } from '../src/client/skylink-api.js';
 
 const organizationId = '3f1c9a42-51a0-4a70-9d62-2c6b48e0e8b2';
 
@@ -47,6 +47,6 @@ describe('SkyLink browser API client', () => {
       name: 'SkyLinkApiError',
       status: 403,
       message: 'Your account does not have permission to view this network.',
-    } satisfies Partial<SkyLinkApiError>);
+    });
   });
 });
