@@ -100,7 +100,7 @@ create table if not exists public.skylink_vouchers (
   unique (organization_id, code_hash)
 );
 
-create table if not exists public.skylink_paypal_events (
+create table if not exists public.skylink_revolut_events (
   id uuid primary key default gen_random_uuid(),
   provider_event_id text not null unique,
   event_type text not null,
@@ -116,7 +116,7 @@ create table if not exists public.skylink_subscriptions (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.skylink_organizations(id) on delete cascade,
   user_id uuid references auth.users(id) on delete set null,
-  provider text not null default 'paypal' check (provider in ('paypal')),
+  provider text not null default 'revolut' check (provider in ('revolut')),
   provider_subscription_id text not null unique,
   plan_code text not null,
   status text not null check (status in ('pending','active','suspended','cancelled','expired','past_due')),
@@ -147,7 +147,7 @@ alter table public.skylink_network_devices enable row level security;
 alter table public.skylink_telemetry enable row level security;
 alter table public.skylink_network_events enable row level security;
 alter table public.skylink_vouchers enable row level security;
-alter table public.skylink_paypal_events enable row level security;
+alter table public.skylink_revolut_events enable row level security;
 alter table public.skylink_subscriptions enable row level security;
 alter table public.skylink_audit_log enable row level security;
 
@@ -213,8 +213,8 @@ create policy "Members can read their subscriptions"
   ));
 
 -- Payment provider payloads and audit records are server-side only.
--- No anon/authenticated policies are created for skylink_paypal_events or skylink_audit_log.
-revoke all on public.skylink_paypal_events from anon, authenticated;
+-- No anon/authenticated policies are created for skylink_revolut_events or skylink_audit_log.
+revoke all on public.skylink_revolut_events from anon, authenticated;
 revoke all on public.skylink_audit_log from anon, authenticated;
 
 -- Do not grant browser writes to operational or billing tables. Trusted backend services
