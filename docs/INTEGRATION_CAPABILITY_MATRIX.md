@@ -1,0 +1,36 @@
+# SkyLink integration capability matrix
+
+This matrix distinguishes planned vendors from verified integrations. Listing a vendor in the database schema or UI does not mean its hardware has been connected or tested.
+
+| Vendor / platform | Registry entry | Adapter implementation | Live hardware verified | Current safe state |
+|---|---:|---:|---:|---|
+| Starlink | Yes | No | No | Unconfigured; local bridge required for dish telemetry |
+| OpenWrt | Yes | No | No | Unconfigured |
+| MikroTik | Yes | No | No | Unconfigured |
+| UniFi | Yes | No | No | Unconfigured |
+| TP-Link Omada | Yes | No | No | Unconfigured |
+| Cisco | Yes | No | No | Unconfigured |
+| Aruba / HPE | Yes | No | No | Unconfigured |
+| Ruckus | Yes | No | No | Unconfigured |
+| Cambium | Yes | No | No | Unconfigured |
+| Grandstream | Yes | No | No | Unconfigured |
+| GL.iNet | Yes | No | No | Unconfigured |
+| pfSense | Yes | No | No | Unconfigured |
+| OPNsense | Yes | No | No | Unconfigured |
+
+## Adapter acceptance gate
+
+A vendor may only be reported as integrated after all of the following are true:
+
+1. The adapter uses server-side credentials resolved from a secret reference; credentials never come from browser input.
+2. Read-only health, inventory, client and metric methods have vendor-specific tests.
+3. Returned telemetry identifies its source as live, cached, estimated or simulated.
+4. Every write capability is denied by default and requires authenticated tenant membership, role/capability authorization, an explicit approval path and an audit record.
+5. Hardware-in-the-loop testing confirms the vendor API response and the actual device state.
+6. Timeouts, retries, rate limits and vendor API failures are handled without reporting false success.
+
+## Current status
+
+The adapter types and registry are scaffolding only. The registry intentionally starts empty, so no vendor is falsely represented as connected. The current CI contract tests cover empty-registry reporting, duplicate registration protection and MAC-address validation.
+
+Do not connect live routers or enable configuration changes as part of this foundation work.
