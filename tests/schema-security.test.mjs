@@ -76,3 +76,34 @@ describe("SkyLink tenant security migration contract", () => {
     );
   });
 });
+
+const tenantIntegrity = await readFile(
+  new URL("../supabase/migrations/20261229000300_skylink_tenant_integrity.sql", import.meta.url),
+  "utf8",
+);
+
+describe("SkyLink tenant relationship integrity", () => {
+  test("telemetry and network events cannot reference another tenant's devices or sites", () => {
+    expect(tenantIntegrity).toMatch(
+      /foreign key \(organization_id, device_id\)[\s\S]*?references public\.skylink_network_devices\(organization_id, id\)/,
+    );
+    expect(tenantIntegrity).toMatch(
+      /foreign key \(organization_id, site_id\)[\s\S]*?references public\.skylink_sites\(organization_id, id\)/,
+    );
+    expect(tenantIntegrity).toContain("skylink_network_events_device_tenant_fkey");
+    expect(tenantIntegrity).toContain("skylink_network_events_site_tenant_fkey");
+  });
+
+  test("vouchers remain attached to sites in their own organisation", () => {
+    expect(tenantIntegrity).toMatch(
+      /foreign key \(organization_id, site_id\)[\s\S]*?references public\.skylink_sites\(organization_id, id\)/,
+    );
+    expect(tenantIntegrity).toContain("skylink_vouchers_site_tenant_fkey");
+  });
+
+  test("subscriptions require their user to be a member of the same organisation", () => {
+    expect(tenantIntegrity).toMatch(
+      /foreign key \(organization_id, user_id\)[\s\S]*?references public\.skylink_org_members\(organization_id, user_id\)/,
+    );
+  });
+});
