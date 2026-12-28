@@ -7,6 +7,7 @@ import * as satellite from 'satellite.js';
 import { revolutRouter } from './src/server/revolut.js';
 import { requireAdmin } from './src/server/admin-auth.js';
 import { readBearerToken, resolveCustomerSession } from './src/server/customer-auth.js';
+import { getOrganizationAccess } from './src/server/org-permissions.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -39,6 +40,40 @@ app.get('/api/auth/session', async (req: Request, res: Response) => {
     }
     res.setHeader('Cache-Control', 'no-store');
     res.json(session);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer authentication is not configured.' : 'Customer identity service is temporarily unavailable.',
+    });
+  }
+});
+
+app.get('/api/org/:organizationId/access', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+
+  try {
+    const session = await resolveCustomerSession(accessToken, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    });
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      // Do not disclose whether an inaccessible organization exists.
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(access);
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
     const status = reason === 'customer_auth_not_configured' ? 503 : 502;
