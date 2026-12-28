@@ -48,7 +48,7 @@ export async function resolveCustomerSession(
   if (!userResponse.ok) throw new Error('customer_auth_provider_unavailable');
 
   const user = await userResponse.json() as { id?: unknown; email?: unknown };
-  if (typeof user.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(user.id)) return null;
+  if (typeof user.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(user.id)) return null;
 
   const membershipUrl = new URL(`${baseUrl}/rest/v1/skylink_org_members`);
   membershipUrl.searchParams.set('select', 'organization_id,role');
