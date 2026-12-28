@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import express from "express";
 import { createServer } from "node:http";
+import { createHmac } from "node:crypto";
 import { revolutRouter } from "../src/server/revolut.ts";
 
 const ENV_KEYS = [
@@ -122,6 +123,36 @@ describe("Revolut safety gates", () => {
       });
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ error: "invalid_or_unconfigured_plan" });
+    } finally {
+      await server.close();
+    }
+  });
+
+  test("verified webhook is not acknowledged when durable storage is unavailable", async () => {
+    const secret = "test-secret";
+    process.env.REVOLUT_WEBHOOK_SIGNING_SECRET = secret;
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const body = JSON.stringify({ id: "evt_test_123", event: "ORDER_COMPLETED" });
+    const timestamp = String(Date.now());
+    const signature = createHmac("sha256", secret).update(`v1.${timestamp}.${body}`).digest("hex");
+    const server = await makeServer();
+    try {
+      const response = await fetch(`${server.baseUrl}/api/revolut/webhook`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "Revolut-Request-Timestamp": timestamp,
+          "Revolut-Signature": `v1=${signature}`,
+        },
+        body,
+      });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        error: "payment_event_store_not_configured",
+        verified: true,
+        entitlementActivated: false,
+      });
     } finally {
       await server.close();
     }
