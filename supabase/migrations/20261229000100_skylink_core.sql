@@ -44,7 +44,7 @@ create table if not exists public.skylink_network_devices (
   last_seen_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  foreign key (site_id) references public.skylink_sites(id) on delete cascade
+  foreign key (organization_id, site_id) references public.skylink_sites(organization_id, id) on delete cascade
 );
 
 create index if not exists skylink_network_devices_org_site_idx
@@ -53,7 +53,7 @@ create index if not exists skylink_network_devices_org_site_idx
 create table if not exists public.skylink_telemetry (
   id bigint generated always as identity primary key,
   organization_id uuid not null references public.skylink_organizations(id) on delete cascade,
-  site_id uuid not null references public.skylink_sites(id) on delete cascade,
+  site_id uuid not null,
   device_id uuid references public.skylink_network_devices(id) on delete set null,
   metric_name text not null check (length(metric_name) between 1 and 80),
   metric_value double precision,
@@ -62,7 +62,8 @@ create table if not exists public.skylink_telemetry (
   observed_at timestamptz not null,
   received_at timestamptz not null default now(),
   metadata jsonb not null default '{}'::jsonb,
-  check (metric_value is null or metric_value between -1e12 and 1e12)
+  check (metric_value is null or metric_value between -1e12 and 1e12),
+  foreign key (organization_id, site_id) references public.skylink_sites(organization_id, id) on delete cascade
 );
 
 create index if not exists skylink_telemetry_org_site_time_idx
