@@ -2820,8 +2820,21 @@ app.get('/api/ai/status', (_req: Request, res: Response) => {
 });
 
 app.post('/api/ai/hybrid', async (req: Request, res: Response) => {
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+  if (!prompt || prompt.length > 1400) {
+    res.status(400).json({ error: 'Prompt must contain between 1 and 1400 characters.' });
+    return;
+  }
+
   const ip = req.ip || 'local';
   const now = Date.now();
+  // Bound the in-memory limiter so a stream of distinct IPs cannot grow it indefinitely.
+  if (aiRateLimit.size > 10_000) {
+    for (const [key, value] of aiRateLimit) {
+      if (now - value.windowStart > 60_000 || aiRateLimit.size > 9_000) aiRateLimit.delete(key);
+      if (aiRateLimit.size <= 9_000) break;
+    }
+  }
   const bucket = aiRateLimit.get(ip);
   if (!bucket || now - bucket.windowStart > 60_000) {
     aiRateLimit.set(ip, { windowStart: now, count: 1 });
@@ -2832,7 +2845,6 @@ app.post('/api/ai/hybrid', async (req: Request, res: Response) => {
     bucket.count += 1;
   }
 
-  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 1400) : '';
   const requestedRole = typeof req.body?.role === 'string' ? req.body.role.trim().toLowerCase() : 'auto';
   const role = ALLOWED_ROLES.has(requestedRole) ? requestedRole : 'auto';
   const requestedProfile = typeof req.body?.modelProfile === 'string' ? req.body.modelProfile.trim().toLowerCase() : 'hybrid';
