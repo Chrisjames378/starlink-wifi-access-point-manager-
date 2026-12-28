@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
 import { revolutRouter } from './src/server/revolut.js';
 import { requireAdmin } from './src/server/admin-auth.js';
+import { readBearerToken, resolveCustomerSession } from './src/server/customer-auth.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -18,6 +19,34 @@ const isProd = process.env.NODE_ENV === 'production';
 app.disable('x-powered-by');
 app.use(express.json({ limit: '48kb', verify: (req, _res, buf) => { (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf); } }));
 app.use('/api/revolut', revolutRouter);
+
+app.get('/api/auth/session', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid Supabase access token is required.' });
+    return;
+  }
+
+  try {
+    const session = await resolveCustomerSession(accessToken, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    });
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(session);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer authentication is not configured.' : 'Customer identity service is temporarily unavailable.',
+    });
+  }
+});
 
 // Minimal security headers for API / SPA responses
 app.use((_req, res, next) => {
