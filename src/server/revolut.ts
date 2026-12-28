@@ -5,7 +5,7 @@ type RawBodyRequest = Request & { rawBody?: Buffer };
 
 const router = Router();
 const API_VERSION = process.env.REVOLUT_API_VERSION?.trim() || '2026-10-06';
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\\/$/, '');
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
 function getConfig() {
