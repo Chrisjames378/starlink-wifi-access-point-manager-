@@ -17,8 +17,8 @@ describe('SkyLink customer session resolver', () => {
   });
 
   test('validates the access token with Supabase and returns only safe membership fields', async () => {
-    const calls: Array<{ url: string; headers: Headers }> = [];
-    const fetcher: typeof fetch = async (input, init) => {
+    const calls = [];
+    const fetcher = async (input, init) => {
       const headers = new Headers(init?.headers);
       calls.push({ url: String(input), headers });
       if (String(input).endsWith('/auth/v1/user')) {
@@ -43,7 +43,7 @@ describe('SkyLink customer session resolver', () => {
 
   test('rejects invalid sessions without querying memberships', async () => {
     let calls = 0;
-    const fetcher: typeof fetch = async () => {
+    const fetcher = async () => {
       calls += 1;
       return new Response('{}', { status: 401 });
     };
