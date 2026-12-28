@@ -15,6 +15,8 @@ const ENV_KEYS = [
   "REVOLUT_PLAN_SIX_MONTH_NZD",
   "REVOLUT_PLAN_YEARLY_NZD",
   "APP_URL",
+  "SUPABASE_URL",
+  "SUPABASE_SERVICE_ROLE_KEY",
 ];
 
 const originalEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -53,6 +55,8 @@ describe("Revolut safety gates", () => {
   test("status never reports durable webhook processing before persistence exists", async () => {
     delete process.env.REVOLUT_MERCHANT_API_KEY;
     delete process.env.REVOLUT_WEBHOOK_SIGNING_SECRET;
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     process.env.REVOLUT_CHECKOUT_ENABLED = "false";
     const server = await makeServer();
     try {
