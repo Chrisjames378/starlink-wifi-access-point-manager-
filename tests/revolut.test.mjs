@@ -174,9 +174,11 @@ describe("Revolut safety gates", () => {
     const originalFetch = globalThis.fetch;
     let storedRow;
     globalThis.fetch = async (url, init) => {
-      expect(String(url)).toContain("/rest/v1/skylink_revolut_events?on_conflict=provider_event_id");
-      storedRow = JSON.parse(init.body);
-      return new Response(null, { status: 201 });
+      if (String(url).includes("/rest/v1/skylink_revolut_events?on_conflict=provider_event_id")) {
+        storedRow = JSON.parse(init.body);
+        return new Response(null, { status: 201 });
+      }
+      return originalFetch(url, init);
     };
     const server = await makeServer();
     try {
