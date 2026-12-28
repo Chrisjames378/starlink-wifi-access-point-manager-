@@ -158,6 +158,58 @@ describe("Revolut safety gates", () => {
     }
   });
 
+
+  test("official Merchant order webhook shape is accepted without a provider event ID", async () => {
+    const secret = "test-secret";
+    process.env.REVOLUT_WEBHOOK_SIGNING_SECRET = secret;
+    process.env.SUPABASE_URL = "https://skylink-test.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-test";
+    const body = JSON.stringify({
+      event: "ORDER_COMPLETED",
+      order_id: "6634c172-3398-ac93-aee9-50de0282e3ac",
+      merchant_order_ext_ref: "SKYLINK-test",
+    });
+    const timestamp = String(Date.now());
+    const signature = createHmac("sha256", secret).update(`v1.${timestamp}.${body}`).digest("hex");
+    const originalFetch = globalThis.fetch;
+    let storedRow;
+    globalThis.fetch = async (url, init) => {
+      expect(String(url)).toContain("/rest/v1/skylink_revolut_events?on_conflict=provider_event_id");
+      storedRow = JSON.parse(init.body);
+      return new Response(null, { status: 201 });
+    };
+    const server = await makeServer();
+    try {
+      const response = await fetch(`${server.baseUrl}/api/revolut/webhook`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "Revolut-Request-Timestamp": timestamp,
+          "Revolut-Signature": `v1=${signature}`,
+        },
+        body,
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        received: true,
+        verified: true,
+        persisted: true,
+        processed: false,
+        entitlementActivated: false,
+      });
+      expect(storedRow).toMatchObject({
+        event_type: "ORDER_COMPLETED",
+        resource_id: "6634c172-3398-ac93-aee9-50de0282e3ac",
+        verification_status: "verified",
+        processing_status: "received",
+      });
+      expect(storedRow.provider_event_id).toMatch(/^[a-f0-9]{64}$/);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await server.close();
+    }
+  });
+
   test("webhook rejects missing or invalid signature", async () => {
     process.env.REVOLUT_WEBHOOK_SIGNING_SECRET = "test-secret";
     const server = await makeServer();
