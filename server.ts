@@ -2109,9 +2109,6 @@ app.post('/api/paypal/subscriptions/verify', async (req: Request, res: Response)
 
 app.post('/api/paypal/webhook', async (req: Request, res: Response) => {
   const cfg = getPayPalConfig();
-
-  // Fail closed: never acknowledge or process billing events without a configured
-  // PayPal API credential pair and webhook ID for signature verification.
   if (!cfg.configured || !cfg.webhookConfigured || !cfg.webhookId) {
     res.status(503).json({
       ok: false,
@@ -2119,7 +2116,6 @@ app.post('/api/paypal/webhook', async (req: Request, res: Response) => {
     });
     return;
   }
-
   const eventType = String(req.body?.event_type || '');
   const resource = req.body?.resource && typeof req.body.resource === 'object' ? req.body.resource : {};
 
@@ -2356,6 +2352,18 @@ async function executeOrchestratorTool(
 
     if (action === 'unlock_mac' && !paymentRef) {
       return {
+        event: {
+          tool: 'manage_hotspot_access',
+          botLabel: 'Concierge & Billing',
+          args: { action, mac_address: mac, duration_minutes: durationMin },
+          status: 'requires_info',
+          summary: `Blocked unlock for ${mac}: payment reference (PayPal ID or voucher) required first.`,
+        },
+        data: { ok: false, error: 'Payment verification required before unlocking MAC.' },
+      };
+    }
+
+    return {
       event: {
         tool: 'manage_hotspot_access',
         botLabel: 'Concierge & Billing',
