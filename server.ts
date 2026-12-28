@@ -1149,12 +1149,14 @@ app.post('/api/telegram/alert', async (req: Request, res: Response) => {
 
 app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
   const configuredSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
-  if (configuredSecret) {
-    const headerSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
-    if (headerSecret !== configuredSecret) {
-      res.status(401).json({ ok: false, error: 'Invalid Telegram webhook secret.' });
-      return;
-    }
+  const headerSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+  if (!configuredSecret) {
+    res.status(503).json({ ok: false, error: 'Telegram webhook is disabled until TELEGRAM_WEBHOOK_SECRET is configured.' });
+    return;
+  }
+  if (headerSecret.length !== configuredSecret.length || headerSecret !== configuredSecret) {
+    res.status(401).json({ ok: false, error: 'Invalid Telegram webhook secret.' });
+    return;
   }
 
   const message = req.body?.message;
@@ -2354,39 +2356,22 @@ async function executeOrchestratorTool(
 
     if (action === 'unlock_mac' && !paymentRef) {
       return {
-        event: {
-          tool: 'manage_hotspot_access',
-          botLabel: 'Concierge & Billing',
-          args: { action, mac_address: mac, duration_minutes: durationMin },
-          status: 'requires_info',
-          summary: `Blocked unlock for ${mac}: payment reference (PayPal ID or voucher) required first.`,
-        },
-        data: { ok: false, error: 'Payment verification required before unlocking MAC.' },
-      };
-    }
-
-    return {
       event: {
         tool: 'manage_hotspot_access',
         botLabel: 'Concierge & Billing',
         args: { action, mac_address: mac, payment_reference: paymentRef || undefined, duration_minutes: durationMin },
-        status: 'ok',
-        summary: `Dispatched ${action} for ${mac}${paymentRef ? ` (ref ${paymentRef})` : ''} to local hotspot state.`,
+        status: 'requires_info',
+        summary: `Preview only: no authenticated router adapter is connected, so ${action} was not executed for ${mac}.`,
       },
       data: {
-        ok: true,
+        ok: false,
+        executed: false,
         action,
         mac_address: mac,
         payment_reference: paymentRef || null,
         duration_minutes: durationMin,
-        note: 'Verified locally against browser session records; confirm in Vouchers/PayPal ledger for billing.',
-      },
-      clientAction: {
-        type: 'manage_hotspot_access',
-        action,
-        mac_address: mac,
-        payment_reference: paymentRef || null,
-        duration_minutes: durationMin,
+        status: 'router_adapter_not_connected',
+        note: 'No router-side change was made. Connect and authorize a supported vendor adapter before attempting access control.',
       },
     };
   }
