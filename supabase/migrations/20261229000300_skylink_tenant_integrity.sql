@@ -3,6 +3,12 @@
 -- Restrictive deletes are intentional: clear dependent references explicitly before deleting
 -- a site/device or removing a member who owns a subscription.
 
+-- PostgreSQL requires a unique key over the exact referenced column pair.
+-- Device IDs are globally unique already, but the composite key makes tenant ownership
+-- enforceable by the foreign keys below.
+create unique index if not exists skylink_network_devices_org_id_uidx
+  on public.skylink_network_devices(organization_id, id);
+
 alter table public.skylink_telemetry
   drop constraint if exists skylink_telemetry_device_id_fkey;
 alter table public.skylink_telemetry
