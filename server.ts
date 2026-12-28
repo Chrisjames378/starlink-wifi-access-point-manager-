@@ -10,6 +10,7 @@ import { readBearerToken, resolveCustomerSession } from './src/server/customer-a
 import { getOrganizationAccess } from './src/server/org-permissions.js';
 import { listOrganizationDevices } from './src/server/org-network.js';
 import { listOrganizationSites } from './src/server/org-sites.js';
+import { getOrganizationNetworkOverview } from './src/server/org-overview.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -443,6 +444,49 @@ app.get('/api/org/:organizationId/network/devices', async (req: Request, res: Re
       error: status === 503 ? 'Customer network data is not configured.'
         : status === 403 ? 'Network read permission is required.'
         : 'Customer network data is temporarily unavailable.',
+    });
+  }
+});
+
+app.get('/api/org/:organizationId/network/overview', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+
+  try {
+    const config = {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    };
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    if (!access.capabilities.includes('network:read')) {
+      res.status(403).json({ error: 'Network read permission is required.' });
+      return;
+    }
+    const overview = await getOrganizationNetworkOverview(session, req.params.organizationId, config);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ organizationId: req.params.organizationId, ...overview, source: 'supabase' });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' || reason === 'invalid_supabase_url' ? 503
+      : reason === 'organization_network_read_denied' ? 403
+      : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer network data is not configured.'
+        : status === 403 ? 'Network read permission is required.'
+        : 'Customer network overview is temporarily unavailable.',
     });
   }
 });
