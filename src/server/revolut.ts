@@ -151,7 +151,7 @@ router.post('/orders', async (req: Request, res: Response) => {
   }
 });
 
-async function persistVerifiedEvent(event: Record<string, unknown>): Promise<'inserted' | 'duplicate'> {
+async function persistVerifiedEvent(event: Record<string, unknown>, rawBody: Buffer): Promise<'inserted' | 'duplicate'> {
   const config = getConfig();
   if (!config.supabaseUrl || !config.supabaseServiceRoleKey) {
     throw new Error('payment_event_store_not_configured');
@@ -162,7 +162,7 @@ async function persistVerifiedEvent(event: Record<string, unknown>): Promise<'in
   // do not include a universal event ID. Hash the parsed signed payload as
   // a stable idempotency key when the provider omits one.
   const eventId = suppliedEventId;
-  const safeEventId = eventId || createHash('sha256').update(JSON.stringify(event)).digest('hex');
+  const safeEventId = eventId || createHash('sha256').update(rawBody).digest('hex');
   if (safeEventId.length > 200) throw new Error('invalid_provider_event_id');
 
   const eventType = typeof event.event === 'string'
@@ -222,7 +222,7 @@ router.post('/webhook', async (req: RawBodyRequest, res: Response) => {
   }
 
   try {
-    const result = await persistVerifiedEvent(req.body as Record<string, unknown>);
+    const result = await persistVerifiedEvent(req.body as Record<string, unknown>, req.rawBody as Buffer);
     res.status(200).json({
       received: true,
       verified: true,
