@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { hasOrganizationCapability } from '../src/server/org-permissions.js';
+import { getOrganizationAccess, hasOrganizationCapability } from '../src/server/org-permissions.js';
 
 const orgA = '2f1c9a42-51a0-4a70-9d62-2c6b48e0e8b1';
 const orgB = '3f1c9a42-51a0-4a70-9d62-2c6b48e0e8b2';
@@ -39,5 +39,20 @@ describe('SkyLink tenant capability authorization', () => {
         expect(hasOrganizationCapability(session(role), orgA, capability)).toBe(true);
       }
     }
+  });
+});
+
+describe('SkyLink organization access summary', () => {
+  test('returns only the verified membership role and its effective capabilities', () => {
+    expect(getOrganizationAccess(session('viewer'), orgA)).toEqual({
+      role: 'viewer',
+      capabilities: ['dashboard:read', 'network:read'],
+    });
+  });
+
+  test('does not reveal access for another tenant or malformed IDs', () => {
+    expect(getOrganizationAccess(session('owner'), orgB)).toBeNull();
+    expect(getOrganizationAccess(session('owner'), 'not-a-uuid')).toBeNull();
+    expect(getOrganizationAccess(null, orgA)).toBeNull();
   });
 });
