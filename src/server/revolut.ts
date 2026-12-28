@@ -5,8 +5,6 @@ type RawBodyRequest = Request & { rawBody?: Buffer };
 
 const router = Router();
 const API_VERSION = process.env.REVOLUT_API_VERSION?.trim() || '2026-10-06';
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/$/, '');
-const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
 function getConfig() {
   const mode = (process.env.REVOLUT_ENV || 'sandbox').trim().toLowerCase() === 'live' ? 'live' : 'sandbox';
@@ -14,11 +12,13 @@ function getConfig() {
   const signingSecret = (process.env.REVOLUT_WEBHOOK_SIGNING_SECRET || '').trim();
   const checkoutEnabled = process.env.REVOLUT_CHECKOUT_ENABLED === 'true';
   const liveApproved = process.env.REVOLUT_LIVE_PAYMENTS_APPROVED === 'true';
-  const eventStoreConfigured = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+  const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/$/, '');
+  const supabaseServiceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const eventStoreConfigured = Boolean(supabaseUrl && supabaseServiceRoleKey);
   const baseUrl = mode === 'live'
     ? 'https://merchant.revolut.com'
     : 'https://sandbox-merchant.revolut.com';
-  return { mode, apiKey, signingSecret, checkoutEnabled, liveApproved, baseUrl, eventStoreConfigured };
+  return { mode, apiKey, signingSecret, checkoutEnabled, liveApproved, baseUrl, eventStoreConfigured, supabaseUrl, supabaseServiceRoleKey };
 }
 
 function getPlanPriceMinor(planCode: string): number | null {
@@ -152,7 +152,8 @@ router.post('/orders', async (req: Request, res: Response) => {
 });
 
 async function persistVerifiedEvent(event: Record<string, unknown>): Promise<'inserted' | 'duplicate'> {
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+  const config = getConfig();
+  if (!config.supabaseUrl || !config.supabaseServiceRoleKey) {
     throw new Error('payment_event_store_not_configured');
   }
 
@@ -175,12 +176,12 @@ async function persistVerifiedEvent(event: Record<string, unknown>): Promise<'in
   const resourceId = typeof resource === 'string' ? resource.slice(0, 200) : null;
 
   const response = await fetch(
-    `${SUPABASE_URL}/rest/v1/skylink_revolut_events?on_conflict=provider_event_id`,
+    `${config.supabaseUrl}/rest/v1/skylink_revolut_events?on_conflict=provider_event_id`,
     {
       method: 'POST',
       headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        apikey: config.supabaseServiceRoleKey,
+        Authorization: `Bearer ${config.supabaseServiceRoleKey}`,
         'Content-Type': 'application/json',
         Prefer: 'resolution=ignore-duplicates,return=minimal',
       },
