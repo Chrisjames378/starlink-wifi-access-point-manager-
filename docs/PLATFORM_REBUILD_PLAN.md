@@ -13,7 +13,7 @@ The current `main` branch contains:
 - Satellite propagation and CelesTrak TLE retrieval, with explicitly labeled fallback ephemerides.
 - Open-Meteo weather and RainViewer radar endpoints.
 - OpenAI/Groq hybrid AI orchestration routes and UI.
-- Voucher, PDF, SMS/email dispatch, PayPal subscription and webhook routes.
+- Voucher, PDF, SMS/email dispatch, Revolut Merchant subscription and webhook routes.
 - Notion and Basecamp documentation sync routes.
 - Browser-local persistence for operational dashboard records.
 
@@ -27,7 +27,7 @@ The current package manifest does **not** yet declare Supabase, a router-vendor 
 - **OpenAI + Groq:** Server-side AI provider adapters, bounded tool access, fallback and audit traces.
 - **n8n:** Event-driven and scheduled workflows; do not route high-frequency telemetry through n8n.
 - **Termux:** Optional Android field agent with heartbeat, signed requests, offline queue and retry.
-- **PayPal:** Sandbox-first subscription lifecycle, server-side webhook verification and idempotent entitlement updates.
+- **Revolut Merchant:** Sandbox-first subscription lifecycle, server-side webhook verification and idempotent entitlement updates.
 - **Notion:** Project HQ, architecture, decisions, runbooks and release reports.
 - **Cloudflare:** DNS, WAF, rate limiting and edge protection.
 - **GitHub:** Branch protection, pull requests, CI and release history.
@@ -57,7 +57,7 @@ No adapter may silently simulate success. Unsupported operations must return a c
 - Termux agents, heartbeats, queued telemetry and agent versions.
 - Automation executions, alerts, incidents and backup verification.
 
-Use migrations, Row Level Security, least privilege, retention rules and tested restore procedures. Never expose Supabase service-role credentials or AI/PayPal secrets to browser code.
+Use migrations, Row Level Security, least privilege, retention rules and tested restore procedures. Never expose Supabase service-role credentials or AI/Revolut Merchant secrets to browser code.
 
 ## 5. Work phases and acceptance gates
 
@@ -83,7 +83,7 @@ Use migrations, Row Level Security, least privilege, retention rules and tested 
 - Require approval for impactful network changes.
 
 ### Phase E — Billing and customer access
-- Verify PayPal webhooks server-side, enforce idempotency and reconcile subscription state.
+- Verify Revolut Merchant webhooks server-side, enforce idempotency and reconcile subscription state.
 - Keep Sandbox as the default. No live billing until explicit approval and end-to-end verification.
 
 ### Phase F — Hosting, observability and release readiness
@@ -108,7 +108,7 @@ Maximum planned Manus allocation: **300 credits**. Use the agreed workstream cap
 
 ## 8. Immediate next audit tasks
 
-1. Complete route-by-route review of `server.ts` including authentication, rate limits, PayPal verification and Notion sync.
+1. Complete route-by-route review of `server.ts` including authentication, rate limits, Revolut Merchant verification and Notion sync.
 2. Review all dashboard components for simulated data and unsafe client-side authority.
 3. Inspect existing deployment and CI configuration.
 4. Produce a concrete issue list with severity, file paths and testable fixes before broad implementation.
