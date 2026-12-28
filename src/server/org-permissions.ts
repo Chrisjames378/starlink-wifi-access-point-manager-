@@ -41,7 +41,6 @@ export function getOrganizationAccess(
   if (!session || !UUID_PATTERN.test(organizationId)) return null;
   const membership = session.memberships.find((item) => item.organizationId.toLowerCase() === organizationId.toLowerCase());
   if (!membership) return null;
-  const capabilities = (Object.keys(ROLE_CAPABILITIES[membership.role]) as SkyLinkCapability[])
-    .filter((capability) => ROLE_CAPABILITIES[membership.role].has(capability));
+  const capabilities = Array.from(ROLE_CAPABILITIES[membership.role]);
   return { role: membership.role, capabilities };
 }
