@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
 import { revolutRouter } from './src/server/revolut.js';
+import { requireAdmin } from './src/server/admin-auth.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1045,7 +1046,7 @@ async function dispatchExternalBroadcast(
   return result;
 }
 
-app.post('/api/bots/broadcast', async (req: Request, res: Response) => {
+app.post('/api/bots/broadcast', requireAdmin, async (req: Request, res: Response) => {
   const alertType = String(req.body?.alert_type || 'push_network_notice');
   const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 500) : '';
   const channel = (['captive_portal', 'telegram', 'all'].includes(String(req.body?.channel))
@@ -1091,7 +1092,7 @@ app.get('/api/telegram/status', (_req: Request, res: Response) => {
   });
 });
 
-app.post('/api/telegram/alert', async (req: Request, res: Response) => {
+app.post('/api/telegram/alert', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(alertRateLimit, req.ip || 'local', 15)) {
     res.status(429).json({ ok: false, error: 'Too many alert requests. Please wait a minute.' });
     return;
@@ -1736,7 +1737,7 @@ app.get('/api/dispatch/status', (_req: Request, res: Response) => {
   });
 });
 
-app.get('/api/dispatch/voucher-pdf', async (req: Request, res: Response) => {
+app.get('/api/dispatch/voucher-pdf', requireAdmin, async (req: Request, res: Response) => {
   const code = String(req.query.code || '').trim().toUpperCase();
   if (!VOUCHER_CODE_REGEX.test(code)) {
     res.status(400).json({ ok: false, error: 'Invalid voucher code.' });
@@ -1760,7 +1761,7 @@ app.get('/api/dispatch/voucher-pdf', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/dispatch/sms', async (req: Request, res: Response) => {
+app.post('/api/dispatch/sms', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(smsRateLimit, req.ip || 'local', 20)) {
     res.status(429).json({ ok: false, error: 'SMS rate limit reached. Please wait a minute.' });
     return;
@@ -1779,7 +1780,7 @@ app.post('/api/dispatch/sms', async (req: Request, res: Response) => {
   res.json(result);
 });
 
-app.post('/api/dispatch/email', async (req: Request, res: Response) => {
+app.post('/api/dispatch/email', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(emailRateLimit, req.ip || 'local', 20)) {
     res.status(429).json({ ok: false, error: 'Email rate limit reached. Please wait a minute.' });
     return;
@@ -1815,7 +1816,7 @@ app.get('/api/oppo-sms/status', (_req: Request, res: Response) => {
   });
 });
 
-app.post('/api/oppo-sms/notify', async (req: Request, res: Response) => {
+app.post('/api/oppo-sms/notify', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(oppoRateLimit, req.ip || 'local', 20)) {
     res.status(429).json({ ok: false, error: 'Oppo A6X SMS rate limit reached. Please wait a minute.' });
     return;
@@ -1949,7 +1950,7 @@ app.get('/api/paypal/status', (_req: Request, res: Response) => {
   });
 });
 
-app.post('/api/paypal/subscriptions/create', async (req: Request, res: Response) => {
+app.post('/api/paypal/subscriptions/create', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(paypalRateLimit, req.ip || 'local', 15)) {
     res.status(429).json({ ok: false, error: 'Too many PayPal requests. Please wait a minute.' });
     return;
@@ -2044,7 +2045,7 @@ app.post('/api/paypal/subscriptions/create', async (req: Request, res: Response)
   }
 });
 
-app.post('/api/paypal/subscriptions/verify', async (req: Request, res: Response) => {
+app.post('/api/paypal/subscriptions/verify', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(paypalRateLimit, req.ip || 'local', 20)) {
     res.status(429).json({ ok: false, error: 'Too many PayPal lookup requests.' });
     return;
@@ -3277,7 +3278,7 @@ app.get('/api/docs/status', (_req: Request, res: Response) => {
   });
 });
 
-app.get('/api/docs/bundle', (req: Request, res: Response) => {
+app.get('/api/docs/bundle', requireAdmin, (req: Request, res: Response) => {
   const idRaw = String(req.query.id || 'manual').toLowerCase();
   const format = String(req.query.format || 'md').toLowerCase();
   const download = String(req.query.download || '') === '1';
@@ -3312,7 +3313,7 @@ app.get('/api/docs/bundle', (req: Request, res: Response) => {
   res.send(file.content);
 });
 
-app.post('/api/docs/notion/sync', async (req: Request, res: Response) => {
+app.post('/api/docs/notion/sync', requireAdmin, async (req: Request, res: Response) => {
   const cfg = getDocsSyncConfig();
   const docIdRaw = String(req.body?.docId || 'notion').toLowerCase();
   const docId = (docIdRaw in DOC_FILES ? docIdRaw : 'notion') as keyof typeof DOC_FILES;
@@ -3384,7 +3385,7 @@ app.post('/api/docs/notion/sync', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/docs/basecamp/sync', async (req: Request, res: Response) => {
+app.post('/api/docs/basecamp/sync', requireAdmin, async (req: Request, res: Response) => {
   const cfg = getDocsSyncConfig();
   const docIdRaw = String(req.body?.docId || 'basecamp').toLowerCase();
   const docId = (docIdRaw in DOC_FILES ? docIdRaw : 'basecamp') as keyof typeof DOC_FILES;
