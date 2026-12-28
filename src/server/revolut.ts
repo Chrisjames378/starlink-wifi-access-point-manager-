@@ -158,7 +158,7 @@ async function persistVerifiedEvent(event: Record<string, unknown>): Promise<'in
 
   const suppliedEventId = typeof event.id === 'string' ? event.id : typeof event.event_id === 'string' ? event.event_id : '';
   // Revolut Merchant order webhooks identify the event by event + order_id and
-  // do not include a universal event ID. Hash the exact signed raw payload as
+  // do not include a universal event ID. Hash the parsed signed payload as
   // a stable idempotency key when the provider omits one.
   const eventId = suppliedEventId;
   const safeEventId = eventId || createHash('sha256').update(JSON.stringify(event)).digest('hex');
