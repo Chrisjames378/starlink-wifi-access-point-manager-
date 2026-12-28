@@ -22,7 +22,7 @@ describe("SkyLink tenant security migration contract", () => {
 
   test("enables row-level security on every tenant and billing table", () => {
     for (const table of tenantTables) {
-      expect(coreSchema).toContain(\`alter table public.\${table} enable row level security;\`);
+      expect(coreSchema).toContain(`alter table public.${table} enable row level security;`);
     }
   });
 
@@ -59,7 +59,7 @@ describe("SkyLink tenant security migration contract", () => {
       "skylink_subscriptions",
     ]) {
       expect(coreSchema).toMatch(
-        new RegExp(\`create policy "[^"]+"\\\\s+on public\\\\.\${table} for select to authenticated\\\\s+using \\\\(exists \\\\(\`, "i"),
+        new RegExp(`create policy "[^"]+"\\\\s+on public\\\\.${table} for select to authenticated\\\\s+using \\\\(exists \\\\(`, "i"),
       );
     }
   });
