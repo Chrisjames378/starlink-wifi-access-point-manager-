@@ -7,6 +7,7 @@ const config = {
   serviceRoleKey: 'server-only-test-key',
 };
 const userId = '2f1c9a42-51a0-4a70-9d62-2c6b48e0e8b1';
+const organizationId = '3f1c9a42-51a0-4a70-9d62-2c6b48e0e8b2';
 
 describe('SkyLink customer session resolver', () => {
   test('parses only a single bearer token', () => {
@@ -16,7 +17,7 @@ describe('SkyLink customer session resolver', () => {
     expect(readBearerToken('Bearer  access-token')).toBeNull();
   });
 
-  test('validates the access token with Supabase and returns only safe membership fields', async () => {
+  test('validates the access token, filters malformed memberships and deduplicates tenant IDs', async () => {
     const calls = [];
     const fetcher = async (input, init) => {
       const headers = new Headers(init?.headers);
@@ -25,15 +26,17 @@ describe('SkyLink customer session resolver', () => {
         return new Response(JSON.stringify({ id: userId, email: 'guest@example.com', app_metadata: { role: 'service_role' } }), { status: 200 });
       }
       return new Response(JSON.stringify([
-        { organization_id: 'org-123', role: 'viewer', secret: 'discard' },
-        { organization_id: 'org-456', role: 'unknown' },
+        { organization_id: organizationId, role: 'viewer', secret: 'discard' },
+        { organization_id: organizationId.toUpperCase(), role: 'admin' },
+        { organization_id: 'not-a-uuid', role: 'owner' },
+        { organization_id: '4f1c9a42-51a0-4a70-9d62-2c6b48e0e8b3', role: 'unknown' },
       ]), { status: 200 });
     };
 
     const result = await resolveCustomerSession('valid-access-token', config, fetcher);
     expect(result).toEqual({
       user: { id: userId, email: 'guest@example.com' },
-      memberships: [{ organizationId: 'org-123', role: 'viewer' }],
+      memberships: [{ organizationId, role: 'viewer' }],
     });
     expect(calls).toHaveLength(2);
     expect(calls[0].headers.get('Authorization')).toBe('Bearer valid-access-token');
