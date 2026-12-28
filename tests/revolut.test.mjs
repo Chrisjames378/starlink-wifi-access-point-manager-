@@ -15,7 +15,7 @@ const ENV_KEYS = [
   "REVOLUT_PLAN_SIX_MONTH_NZD",
   "REVOLUT_PLAN_YEARLY_NZD",
   "APP_URL",
-] as const;
+];
 
 const originalEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
@@ -23,7 +23,7 @@ function makeServer() {
   const app = express();
   app.use(express.json({
     verify: (req, _res, buffer) => {
-      (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+      req.rawBody = Buffer.from(buffer);
     },
   }));
   app.use("/api/revolut", revolutRouter);
