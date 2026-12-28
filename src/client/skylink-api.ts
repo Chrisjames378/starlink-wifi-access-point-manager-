@@ -23,9 +23,9 @@ export interface SkyLinkNetworkSite {
 
 export interface SkyLinkNetworkDevice {
   id: string;
-  siteId: string | null;
+  siteId: string;
   vendor: string;
-  model: string;
+  model: string | null;
   displayName: string;
   managementMode: string;
   connectionState: string;
