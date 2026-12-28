@@ -32,3 +32,16 @@ export function hasOrganizationCapability(
   if (!membership) return false;
   return ROLE_CAPABILITIES[membership.role]?.has(capability) ?? false;
 }
+
+/** Returns the verified membership role and effective capabilities for one tenant. */
+export function getOrganizationAccess(
+  session: CustomerSession | null,
+  organizationId: string,
+): { role: SkyLinkOrgRole; capabilities: SkyLinkCapability[] } | null {
+  if (!session || !UUID_PATTERN.test(organizationId)) return null;
+  const membership = session.memberships.find((item) => item.organizationId.toLowerCase() === organizationId.toLowerCase());
+  if (!membership) return null;
+  const capabilities = (Object.keys(ROLE_CAPABILITIES[membership.role]) as SkyLinkCapability[])
+    .filter((capability) => ROLE_CAPABILITIES[membership.role].has(capability));
+  return { role: membership.role, capabilities };
+}
