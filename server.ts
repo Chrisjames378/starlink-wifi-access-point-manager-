@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
+import { revolutRouter } from './src/server/revolut.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -14,7 +15,8 @@ const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '48kb' }));
+app.use(express.json({ limit: '48kb', verify: (req, _res, buf) => { (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf); } }));
+app.use('/api/revolut', revolutRouter);
 
 // Minimal security headers for API / SPA responses
 app.use((_req, res, next) => {
