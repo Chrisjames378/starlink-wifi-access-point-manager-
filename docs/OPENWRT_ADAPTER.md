@@ -10,7 +10,7 @@
 - Optional DHCP IPv4 lease enrichment for connected clients (hostname and IP address), with invalid lease data discarded
 - Live-source labels only after successful authenticated RPC calls
 
-Wireless discovery is deliberately bounded to 16 active interfaces. Unsupported or unavailable hostapd interfaces are skipped; malformed client identifiers are discarded. DHCP enrichment is best-effort: if the router does not expose `dhcp.ipv4leases`, associated clients are still returned without hostname/IP fields. Lease parsing is bounded and validates MAC and IPv4 values.
+Wireless discovery is deliberately bounded to 16 active interfaces. Unsupported or unavailable hostapd interfaces are skipped; malformed client identifiers are discarded. DHCP enrichment is best-effort: if the router does not expose `dhcp.ipv4leases`, associated clients are still returned without hostname/IP fields. Lease parsing is bounded and validates MAC and IPv4 values; unspecified, loopback, multicast and limited-broadcast IPv4 addresses are not attached to clients.
 
 ## Not yet enabled
 - WAN/LAN throughput metrics and historical traffic graphs
