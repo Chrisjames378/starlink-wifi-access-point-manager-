@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession } from '../src/server/customer-auth.js';
+import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession, requestCustomerPasswordRecovery } from '../src/server/customer-auth.js';
 
 const config = {
   supabaseUrl: 'https://example.supabase.co',
@@ -130,6 +130,26 @@ describe('SkyLink customer session resolver', () => {
     expect(request.url).toBe('https://example.supabase.co/auth/v1/logout');
     expect(request.init.method).toBe('POST');
     expect(new Headers(request.init.headers).get('Authorization')).toBe(`Bearer ${'a'.repeat(40)}`);
+  });
+
+
+  test('requests password recovery with normalized email and an allow-listed HTTPS redirect', async () => {
+    let request;
+    await requestCustomerPasswordRecovery(' Customer@Example.com ', 'https://skylink.example/reset-password', config, async (url, init) => {
+      request = { url: String(url), init };
+      return new Response('{}', { status: 200 });
+    });
+    expect(request.url).toContain('/auth/v1/recover?redirect_to=');
+    expect(decodeURIComponent(request.url.split('redirect_to=')[1])).toBe('https://skylink.example/reset-password');
+    expect(JSON.parse(request.init.body)).toEqual({ email: 'customer@example.com' });
+    expect(new Headers(request.init.headers).get('apikey')).toBe(config.publishableKey);
+  });
+
+  test('rejects unsafe password recovery redirect URLs and malformed email', async () => {
+    await expect(requestCustomerPasswordRecovery('not-an-email', 'https://skylink.example/reset', config,
+      async () => new Response('{}'))).rejects.toThrow('customer_auth_invalid_input');
+    await expect(requestCustomerPasswordRecovery('customer@example.com', 'javascript:alert(1)', config,
+      async () => new Response('{}'))).rejects.toThrow('invalid_customer_recovery_config');
   });
 
 });
