@@ -15,6 +15,17 @@ function fakeFetch() {
       return Response.json([[0, 'board', { hostname: 'lab-router', model: 'OpenWrt test device' }]]);
     }
     if (request[2] === 'info') return Response.json([[0, 'info', { uptime: 100 }]]);
+    if (request[1] === 'network.wireless' && request[2] === 'status') {
+      return Response.json([[0, 'wireless', {
+        radios: { radio0: { interfaces: [{ ifname: 'wlan0', up: true }, { ifname: 'wlan1', up: false }] } },
+      }]]);
+    }
+    if (request[1] === 'hostapd.wlan0' && request[2] === 'get_clients') {
+      return Response.json([[0, 'clients', { clients: {
+        'AA:BB:CC:DD:EE:01': { bytes: { rx: 1234, tx: 5678 } },
+        'invalid-mac': { bytes: { rx: 1, tx: 2 } },
+      } }]]);
+    }
     return Response.json([[6, 'unknown', {}]]);
   };
   return { fetcher, calls };
@@ -47,9 +58,30 @@ describe('OpenWrt read-only adapter', () => {
     const adapter = createOpenWrtAdapter({ baseUrl: 'https://router.example', username: 'admin', password: 'secret', fetcher });
     const devices = await adapter.listDevices(context);
     expect(devices[0]).toMatchObject({ id: 'router-1', vendor: 'openwrt', name: 'lab-router', model: 'OpenWrt test device', source: 'live' });
-    expect([...adapter.capabilities]).toEqual(['health.read', 'inventory.read']);
+    expect([...adapter.capabilities]).toEqual(['health.read', 'inventory.read', 'clients.read', 'wireless.read']);
     expect(await adapter.executeCommand(context, { type: 'qos.set', profile: 'voice', reason: 'test' }))
       .toMatchObject({ accepted: false, executed: false, code: 'unsupported' });
+  });
+
+  test('discovers authenticated wireless clients and filters malformed entries', async () => {
+    const { fetcher, calls } = fakeFetch();
+    const adapter = createOpenWrtAdapter({
+      baseUrl: 'https://router.example', username: 'admin', password: 'secret',
+      fetcher, now: () => new Date('2026-12-29T02:00:00.000Z'),
+    });
+    const clients = await adapter.listClients(context);
+    expect(clients).toHaveLength(1);
+    expect(clients[0]).toMatchObject({
+      id: 'aa:bb:cc:dd:ee:01',
+      macAddress: 'AA:BB:CC:DD:EE:01',
+      connected: true,
+      rxBytes: 1234,
+      txBytes: 5678,
+      source: 'live',
+    });
+    expect(calls.some((call) => call.body[1] === 'network.wireless' && call.body[2] === 'status')).toBe(true);
+    expect(calls.some((call) => call.body[1] === 'hostapd.wlan0' && call.body[2] === 'get_clients')).toBe(true);
+    expect(calls.some((call) => call.body[1] === 'hostapd.wlan1')).toBe(false);
   });
 
   test('passes cancellation through to the OpenWrt transport', async () => {
