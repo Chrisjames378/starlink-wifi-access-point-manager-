@@ -48,6 +48,28 @@ describe('tenant-scoped network device reads', () => {
     expect(JSON.stringify(result)).not.toContain('must-not-escape');
   });
 
+  test('fails closed when the server-only Supabase key is missing', async () => {
+    let called = false;
+    await expect(listOrganizationDevices(session('viewer'), organizationId,
+      { ...config, serviceRoleKey: '' }, async () => {
+        called = true;
+        return new Response('[]');
+      })).rejects.toThrow('organization_data_not_configured');
+    expect(called).toBe(false);
+  });
+
+  test('uses no-store and rejects redirects for privileged database reads', async () => {
+    let request;
+    await listOrganizationDevices(session('viewer'), organizationId, config,
+      async (url, init) => {
+        request = { url: String(url), init };
+        return new Response('[]', { status: 200 });
+      });
+    expect(request.init.cache).toBe('no-store');
+    expect(request.init.redirect).toBe('error');
+    expect(request.init.signal).toBeDefined();
+  });
+
   test('denies billing-only members from network device reads', async () => {
     let called = false;
     await expect(listOrganizationDevices(session('billing'), organizationId, config, async () => {
