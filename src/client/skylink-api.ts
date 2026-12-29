@@ -59,6 +59,7 @@ export interface SkyLinkClientTrafficSummary {
   sendBytesPerSecond: number | null;
   intervalSeconds: number | null;
   counterResets: number;
+  hourlyTrend: { hour: string; receivedBytes: number; sentBytes: number; intervals: number }[];
   source: 'live';
 }
 
@@ -343,7 +344,13 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
           !(item.receiveBytesPerSecond === null || (typeof item.receiveBytesPerSecond === 'number' && Number.isFinite(item.receiveBytesPerSecond) && item.receiveBytesPerSecond >= 0)) ||
           !(item.sendBytesPerSecond === null || (typeof item.sendBytesPerSecond === 'number' && Number.isFinite(item.sendBytesPerSecond) && item.sendBytesPerSecond >= 0)) ||
           !(item.intervalSeconds === null || (typeof item.intervalSeconds === 'number' && Number.isFinite(item.intervalSeconds) && item.intervalSeconds > 0)) ||
-          !Number.isSafeInteger(item.counterResets) || (item.counterResets as number) < 0 || item.source !== 'live') throw invalidResponse();
+          !Number.isSafeInteger(item.counterResets) || (item.counterResets as number) < 0 || !Array.isArray(item.hourlyTrend) || item.hourlyTrend.length > 24 || item.source !== 'live') throw invalidResponse();
+        for (const bucket of item.hourlyTrend) {
+          if (!isRecord(bucket) || !isText(bucket.hour) || !Number.isFinite(Date.parse(bucket.hour)) ||
+            !Number.isSafeInteger(bucket.receivedBytes) || (bucket.receivedBytes as number) < 0 ||
+            !Number.isSafeInteger(bucket.sentBytes) || (bucket.sentBytes as number) < 0 ||
+            !Number.isSafeInteger(bucket.intervals) || (bucket.intervals as number) < 1) throw invalidResponse();
+        }
         return item as unknown as SkyLinkClientTrafficSummary;
       });
     },
