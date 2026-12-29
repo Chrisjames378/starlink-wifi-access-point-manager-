@@ -160,7 +160,7 @@ describe('OpenWrt read-only adapter', () => {
     });
     const result = await adapter.health(context);
     expect(result.state).toBe('error');
-    expect(result.source).toBe('simulated');
+    expect(result.source).toBe('live');
     expect(result.message).not.toContain('credential failure');
   });
 });
