@@ -136,4 +136,23 @@ describe('SkyLink browser API client', () => {
     expect(JSON.parse(request.init.body)).toEqual({ email: 'customer@example.com' });
   });
 
+
+  test('sends password reset with bearer token and no cookies', async () => {
+    let request;
+    const api = createSkyLinkApi({
+      baseUrl: 'https://skylink.example',
+      fetcher: async (url, init) => {
+        request = { url: String(url), init };
+        return new Response(null, { status: 204 });
+      },
+    });
+    await api.resetCustomerPassword('a'.repeat(40), 'new-secure-password');
+    expect(request.url).toBe('https://skylink.example/api/auth/reset-password');
+    expect(request.init.method).toBe('POST');
+    expect(request.init.credentials).toBe('omit');
+    expect(request.init.cache).toBe('no-store');
+    expect(new Headers(request.init.headers).get('Authorization')).toBe(`Bearer ${'a'.repeat(40)}`);
+    expect(JSON.parse(request.init.body)).toEqual({ newPassword: 'new-secure-password' });
+  });
+
 });
