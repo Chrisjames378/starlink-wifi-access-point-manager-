@@ -51,7 +51,7 @@ export function createEncryptedDeviceSecretStore(
       if (!Array.isArray(rows) || rows.length > 1) throw new Error('Device-secret vault response is invalid.');
       if (rows.length === 0) return null;
       const row = rows[0] as Record<string, unknown>;
-      if (!row || typeof row !== 'object' || row.id !== reference.toLowerCase()
+      if (!row || typeof row !== 'object' || typeof row.id !== 'string' || row.id.toLowerCase() !== reference.toLowerCase()
         || typeof row.organization_id !== 'string' || !UUID.test(row.organization_id)
         || typeof row.device_id !== 'string' || !UUID.test(row.device_id)
         || row.vendor !== 'openwrt' || typeof row.key_version !== 'string'
