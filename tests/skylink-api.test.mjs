@@ -49,4 +49,37 @@ describe('SkyLink browser API client', () => {
       message: 'Your account does not have permission to view this network.',
     });
   });
+
+  test('customer sign-in posts credentials without cookies and validates the returned session', async () => {
+    let request;
+    const api = createSkyLinkApi({
+      baseUrl: 'https://skylink.example',
+      fetcher: async (url, init) => {
+        request = { url: String(url), init };
+        return new Response(JSON.stringify({
+          accessToken: 'a'.repeat(40), refreshToken: 'r'.repeat(40), expiresIn: 3600,
+          tokenType: 'bearer', user: { id: '8b4e2d17-7f39-4d80-9e11-4c9b3f2a1d60', email: 'customer@example.com' },
+        }), { status: 200 });
+      },
+    });
+    const result = await api.signInCustomer(' Customer@Example.com ', 'strong-password');
+    expect(request.url).toBe('https://skylink.example/api/auth/sign-in');
+    expect(request.init.method).toBe('POST');
+    expect(request.init.credentials).toBe('omit');
+    expect(request.init.cache).toBe('no-store');
+    expect(JSON.parse(request.init.body).email).toBe('customer@example.com');
+    expect(result.tokenType).toBe('bearer');
+  });
+
+  test('maps sign-in throttling and rejects invalid sign-in response payloads', async () => {
+    const throttled = createSkyLinkApi({ fetcher: async () => new Response('{}', { status: 429 }) });
+    await expect(throttled.signInCustomer('customer@example.com', 'strong-password')).rejects.toMatchObject({
+      name: 'SkyLinkApiError', status: 429,
+    });
+    const malformed = createSkyLinkApi({ fetcher: async () => new Response(JSON.stringify({ accessToken: 'x' }), { status: 200 }) });
+    await expect(malformed.signInCustomer('customer@example.com', 'strong-password')).rejects.toMatchObject({
+      name: 'SkyLinkApiError', status: 502,
+    });
+  });
+
 });
