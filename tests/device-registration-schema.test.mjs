@@ -22,7 +22,7 @@ describe('device registration RPC security', () => {
     expect(sql).toContain("request_fingerprint text not null check (request_fingerprint ~ '^[0-9a-f]{64}$')");
     expect(sql).toContain('grant all on public.skylink_device_registration_requests to service_role');
     expect(sql.split('create or replace function public.skylink_register_network_device').length - 1).toBe(1);
-    expect(sql.includes('),\n  created_at timestamptz')).toBe(false);
+    expect(sql.split('created_at timestamptz').length - 1).toBe(1);
   });
 
   test('serializes retries, rejects key reuse and writes audit atomically', () => {
