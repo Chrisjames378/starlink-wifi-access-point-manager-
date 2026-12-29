@@ -37,6 +37,28 @@ describe('tenant-scoped site reads', () => {
     expect(JSON.stringify(result)).not.toContain('never-return');
   });
 
+  test('fails closed when the server-only Supabase key is missing', async () => {
+    let called = false;
+    await expect(listOrganizationSites(session('viewer'), organizationId,
+      { ...config, serviceRoleKey: '' }, async () => {
+        called = true;
+        return new Response('[]');
+      })).rejects.toThrow('organization_data_not_configured');
+    expect(called).toBe(false);
+  });
+
+  test('uses no-store and rejects redirects for privileged database reads', async () => {
+    let request;
+    await listOrganizationSites(session('viewer'), organizationId, config,
+      async (url, init) => {
+        request = { url: String(url), init };
+        return new Response('[]', { status: 200 });
+      });
+    expect(request.init.cache).toBe('no-store');
+    expect(request.init.redirect).toBe('error');
+    expect(request.init.signal).toBeDefined();
+  });
+
   test('denies billing-only members before database access', async () => {
     let called = false;
     await expect(listOrganizationSites(session('billing'), organizationId, config, async () => {
