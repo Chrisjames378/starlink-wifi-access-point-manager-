@@ -2,7 +2,7 @@
 
 ## Status
 
-The AES-256-GCM encryption primitive and database storage contract are implemented as development foundations. The migration is committed but **not applied**. No credential entry endpoint, production key store, or physical router connection is enabled yet.
+The AES-256-GCM encryption primitive, server-environment keyring loader, encrypted Supabase reader and database storage contract are implemented as development foundations. The migration is committed but **not applied**. No credential entry endpoint or physical router connection is enabled yet.
 
 ## Encryption contract
 
