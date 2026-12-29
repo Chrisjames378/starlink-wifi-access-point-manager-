@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Activity, LockKeyhole, RefreshCw, Server, ShieldCheck } from 'lucide-react';
 import { buildNetworkHealthAlerts } from '../network/health-alerts';
+import { diagnoseNetwork } from '../network/diagnostics';
 import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview, type SkyLinkOrganizationAccess, type SkyLinkClientTrafficSummary } from '../client/skylink-api';
 
 const api = createSkyLinkApi();
@@ -25,6 +26,7 @@ export function NetworkWorkspaceView() {
   const [organizationId, setOrganizationId] = useState('');
   const [overview, setOverview] = useState<SkyLinkNetworkOverview | null>(null);
   const [traffic, setTraffic] = useState<SkyLinkClientTrafficSummary[]>([]);
+  const [trafficError, setTrafficError] = useState('');
   const [access, setAccess] = useState<SkyLinkOrganizationAccess | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -91,9 +93,16 @@ export function NetworkWorkspaceView() {
         setError('Your organization role does not include network read access.');
         return;
       }
-      const [result, trafficResult] = await Promise.all([api.getNetworkOverview(organizationId, token), api.getClientTraffic(organizationId, token)]);
+      const result = await api.getNetworkOverview(organizationId, token);
       setOverview(result);
-      setTraffic(trafficResult);
+      try {
+        const trafficResult = await api.getClientTraffic(organizationId, token);
+        setTraffic(trafficResult);
+        setTrafficError('');
+      } catch {
+        setTraffic([]);
+        setTrafficError('Traffic analytics are temporarily unavailable. The network overview is still available.');
+      }
     } catch (cause) {
       setError(cause instanceof SkyLinkApiError ? cause.message : 'Network data could not be loaded.');
     } finally { setBusy(false); }
@@ -113,6 +122,7 @@ export function NetworkWorkspaceView() {
   const attentionDevices = overview?.devices.filter(device => ['offline', 'degraded', 'error'].includes(device.connectionState)).length ?? 0;
   const staleTelemetryDevices = overview?.devices.filter(device => device.telemetryFreshness === 'stale').length ?? 0;
   const healthAlerts = overview ? buildNetworkHealthAlerts(overview.devices, overview.clients) : [];
+  const diagnostics = overview ? diagnoseNetwork(overview.devices, overview.clients, traffic) : [];
 
   return <section className="space-y-5">
     <header>
@@ -209,11 +219,19 @@ export function NetworkWorkspaceView() {
       <p className="mt-3 text-[11px] text-slate-500">These are freshness indicators, not active probes. They do not confirm current physical connectivity.</p>
     </section>}
     {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Network diagnostics</h3><p className="text-xs text-slate-500">Explainable troubleshooting guidance based on recorded observations</p></div><span className="text-xs text-slate-500">{diagnostics.length} finding(s)</span></div>
+      {diagnostics.length ? <div className="mt-3 space-y-3">{diagnostics.map(item => <article key={item.id} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+        <div className="flex flex-wrap items-center gap-2"><span className={`rounded px-2 py-1 text-[10px] uppercase ${item.severity === "warning" ? "bg-amber-500/10 text-amber-600" : "bg-sky-500/10 text-sky-600"}`}>{item.severity}</span><h4 className="text-sm font-semibold">{item.title}</h4></div>
+        <p className="mt-2 text-xs text-slate-500">Evidence: {item.evidence}</p><p className="mt-2 text-sm"><span className="font-medium">Suggested check:</span> {item.recommendation}</p>
+      </article>)}</div> : <p className="mt-3 text-sm text-slate-500">No diagnostic findings from the available records. This does not certify the network is healthy.</p>}
+      <p className="mt-3 text-[11px] text-slate-500">Rule-based guidance only — no generative AI inference, active probing or automatic router changes are performed.</p>
+    </section>}
+    {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h3 className="font-semibold">Client traffic intelligence</h3><p className="text-xs text-slate-500">Calculated from consecutive live cumulative counters · last 24 hours</p></div>
         <span className="text-xs text-slate-500">{traffic.length} client(s) with traffic samples</span>
       </div>
-      {traffic.length ? <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+      {trafficError ? <p className="mt-3 text-sm text-amber-600">{trafficError}</p> : null}{traffic.length ? <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
         {traffic.map(item => {
           const client = overview.clients.find(entry => entry.id === item.clientId);
           return <article key={item.clientId} className="py-3 first:pt-0 last:pb-0">
