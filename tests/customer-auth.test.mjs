@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword } from '../src/server/customer-auth.js';
+import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession } from '../src/server/customer-auth.js';
 
 const config = {
   supabaseUrl: 'https://example.supabase.co',
@@ -94,6 +94,42 @@ describe('SkyLink customer session resolver', () => {
       calls += 1; return new Response('{}');
     })).rejects.toThrow('customer_auth_invalid_input');
     expect(calls).toBe(0);
+  });
+
+
+  test('rotates a refresh token using Supabase and validates the replacement session', async () => {
+    let request;
+    const fetcher = async (url, init) => {
+      request = { url: String(url), init };
+      return new Response(JSON.stringify({
+        access_token: 'n'.repeat(40), refresh_token: 'z'.repeat(40), expires_in: 1800,
+        token_type: 'bearer', user: { id: userId, email: 'customer@example.com' },
+      }), { status: 200 });
+    };
+    const result = await refreshCustomerSession('r'.repeat(40), config, fetcher);
+    expect(request.url).toBe('https://example.supabase.co/auth/v1/token?grant_type=refresh_token');
+    expect(JSON.parse(request.init.body)).toEqual({ refresh_token: 'r'.repeat(40) });
+    expect(new Headers(request.init.headers).get('apikey')).toBe(config.publishableKey);
+    expect(result.accessToken).toBe('n'.repeat(40));
+    expect(result.refreshToken).toBe('z'.repeat(40));
+  });
+
+  test('rejects expired refresh tokens and malformed refresh credentials', async () => {
+    await expect(refreshCustomerSession('r'.repeat(40), config,
+      async () => new Response('{}', { status: 400 }))).rejects.toThrow('customer_auth_invalid_refresh_token');
+    await expect(refreshCustomerSession('bad token', config,
+      async () => new Response('{}', { status: 200 }))).rejects.toThrow('customer_auth_invalid_refresh_token');
+  });
+
+  test('revokes a customer session through the Supabase logout endpoint', async () => {
+    let request;
+    await revokeCustomerSession('a'.repeat(40), config, async (url, init) => {
+      request = { url: String(url), init };
+      return new Response(null, { status: 204 });
+    });
+    expect(request.url).toBe('https://example.supabase.co/auth/v1/logout');
+    expect(request.init.method).toBe('POST');
+    expect(new Headers(request.init.headers).get('Authorization')).toBe(`Bearer ${'a'.repeat(40)}`);
   });
 
 });
