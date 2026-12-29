@@ -239,7 +239,8 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
         return {
           state: 'error', checkedAt: now().toISOString(),
           message: 'OpenWrt health check failed; verify endpoint, credentials and network access.',
-          source: 'simulated',
+          // The failed response is still the result of a real provider probe, not simulated telemetry.
+          source: 'live',
         };
       }
     },
