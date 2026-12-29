@@ -135,14 +135,15 @@ export function NetworkWorkspaceView() {
     finally { setBusy(false); }
   }
   async function saveOpenWrtCredentials() {
-    if (!session || !organizationId || !credentialDeviceId || !access?.capabilities.includes('network:manage')) return;
+    const targetDeviceId = credentialDeviceId || overview?.devices.find(device => device.vendor === 'openwrt' && device.managementMode === 'read_only')?.id || '';
+    if (!session || !organizationId || !targetDeviceId || !access?.capabilities.includes('network:manage')) return;
     setBusy(true); setError(''); setCredentialMessage('');
     try {
-      const result = await api.saveOpenWrtCredentials(organizationId, credentialDeviceId, token, {
+      const result = await api.saveOpenWrtCredentials(organizationId, targetDeviceId, token, {
         baseUrl: routerBaseUrl, username: routerUsername, password: routerPassword,
       });
       setRouterPassword('');
-      setConnectionResults(previous => { const next = { ...previous }; delete next[credentialDeviceId]; return next; });
+      setConnectionResults(previous => { const next = { ...previous }; delete next[targetDeviceId]; return next; });
       setCredentialMessage(result.rotated ? 'Router credentials were securely rotated. Connection state remains unverified.' : 'Router credentials were encrypted and stored. The router has not been contacted yet.');
     } catch (cause) {
       setError(cause instanceof SkyLinkApiError ? cause.message : 'Router credentials could not be saved.');
@@ -250,7 +251,7 @@ export function NetworkWorkspaceView() {
               <p className="mt-1 text-xs text-slate-500">{device.vendor} · {device.model ?? 'Model not supplied'} · {device.managementMode.replace('_', ' ')}</p>
               <p className="mt-1 text-xs text-slate-500">Last seen: {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : 'Not yet recorded'} · Telemetry: <span className={device.telemetryFreshness === 'recent' ? 'text-emerald-600' : device.telemetryFreshness === 'stale' ? 'text-amber-600' : 'text-slate-500'}>{device.telemetryFreshness === 'recent' ? 'recent (15 min)' : device.telemetryFreshness === 'stale' ? 'stale' : 'unknown'}</span> · Updated: {new Date(device.updatedAt).toLocaleString()}</p>
               {device.capabilities.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{device.capabilities.map(capability => <span key={capability} className="rounded bg-slate-100 px-2 py-1 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{capability}</span>)}</div>}
-              {device.vendor === 'openwrt' && access?.capabilities.includes('network:manage') && <div className="mt-3">
+              {device.vendor === 'openwrt' && device.managementMode === 'read_only' && access?.capabilities.includes('network:manage') && <div className="mt-3">
                 <button type="button" disabled={testingDeviceId === device.id} onClick={() => testOpenWrtConnection(device.id)} className="rounded-lg border border-sky-500/50 px-3 py-2 text-xs font-semibold text-sky-600 disabled:opacity-50 dark:text-sky-400">{testingDeviceId === device.id ? 'Testing read-only connection…' : 'Test OpenWrt connection'}</button>
                 {connectionResults[device.id] && ('error' in connectionResults[device.id]
                   ? <p role="alert" className="mt-2 text-xs text-amber-600">{connectionResults[device.id].error}</p>
@@ -284,16 +285,16 @@ export function NetworkWorkspaceView() {
       <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" disabled={busy || !overview.sites.length || !registrationName.trim() || registrationName.length > 120 || registrationModel.length > 120} onClick={registerDevice} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Registering…' : 'Register read-only device'}</button><span className="text-xs text-slate-500">New devices start unconfigured with no control capabilities.</span></div>
       {registrationMessage && <p role="status" className="mt-3 text-sm text-emerald-600">{registrationMessage}</p>}
     </section>}
-    {overview && access?.capabilities.includes('network:manage') && overview.devices.some(device => device.vendor === 'openwrt') && <section className="rounded-xl border border-sky-500/30 bg-white p-4 dark:bg-[#0D131F]">
+    {overview && access?.capabilities.includes('network:manage') && overview.devices.some(device => device.vendor === 'openwrt' && device.managementMode === 'read_only') && <section className="rounded-xl border border-sky-500/30 bg-white p-4 dark:bg-[#0D131F]">
       <div className="flex items-center gap-2"><LockKeyhole className="h-4 w-4 text-sky-500"/><h3 className="font-semibold">Secure OpenWrt credentials</h3></div>
       <p className="mt-1 text-xs text-slate-500">Credentials are sent over HTTPS and encrypted by the server before storage. They are never saved in browser storage. Saving credentials does not connect to or change router settings.</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <label className="text-xs font-medium">OpenWrt device<select value={credentialDeviceId || overview.devices.find(device => device.vendor === 'openwrt')?.id || ''} onChange={e => setCredentialDeviceId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">{overview.devices.filter(device => device.vendor === 'openwrt').map(device => <option key={device.id} value={device.id}>{device.displayName}</option>)}</select></label>
+        <label className="text-xs font-medium">OpenWrt device<select value={credentialDeviceId || overview.devices.find(device => device.vendor === 'openwrt' && device.managementMode === 'read_only')?.id || ''} onChange={e => setCredentialDeviceId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">{overview.devices.filter(device => device.vendor === 'openwrt' && device.managementMode === 'read_only').map(device => <option key={device.id} value={device.id}>{device.displayName}</option>)}</select></label>
         <label className="text-xs font-medium">HTTPS router address<input value={routerBaseUrl} onChange={e => setRouterBaseUrl(e.target.value)} placeholder="https://router.example" autoComplete="url" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"/></label>
         <label className="text-xs font-medium">Router username<input value={routerUsername} onChange={e => setRouterUsername(e.target.value)} maxLength={128} autoComplete="username" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"/></label>
         <label className="text-xs font-medium">Router password<input type="password" value={routerPassword} onChange={e => setRouterPassword(e.target.value)} maxLength={256} autoComplete="new-password" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"/></label>
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" disabled={busy || !routerBaseUrl.trim() || !routerUsername.trim() || !routerPassword || !credentialDeviceId} onClick={saveOpenWrtCredentials} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Encrypting and saving…' : 'Save encrypted credentials'}</button><span className="text-xs text-slate-500">Read-only connection checks only · no router configuration commands</span></div>
+      <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" disabled={busy || !routerBaseUrl.trim() || !routerUsername.trim() || !routerPassword || !(credentialDeviceId || overview.devices.find(device => device.vendor === 'openwrt' && device.managementMode === 'read_only')?.id)} onClick={saveOpenWrtCredentials} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Encrypting and saving…' : 'Save encrypted credentials'}</button><span className="text-xs text-slate-500">Read-only connection checks only · no router configuration commands</span></div>
       {credentialMessage && <p role="status" className="mt-3 text-sm text-emerald-600">{credentialMessage}</p>}
     </section>}
     {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
