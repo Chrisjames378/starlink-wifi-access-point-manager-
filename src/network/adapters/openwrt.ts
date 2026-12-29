@@ -31,13 +31,15 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
   const fetcher = config.fetcher ?? fetch;
   const now = config.now ?? (() => new Date());
 
-  async function post(body: unknown, timeoutMs: number): Promise<UbusEnvelope[]> {
+  async function post(body: unknown, timeoutMs: number, parentSignal?: AbortSignal): Promise<UbusEnvelope[]> {
+    const timeoutSignal = AbortSignal.timeout(Math.max(250, Math.min(timeoutMs, MAX_TIMEOUT_MS)));
+    const signal = parentSignal ? AbortSignal.any([parentSignal, timeoutSignal]) : timeoutSignal;
     const response = await fetcher(baseUrl + '/ubus', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.timeout(Math.max(250, Math.min(timeoutMs, MAX_TIMEOUT_MS))),
+      signal,
       body: JSON.stringify(body),
     });
     if (!response.ok) throw new Error('OpenWrt RPC request failed.');
@@ -46,13 +48,13 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
     return payload;
   }
 
-  async function login(timeoutMs: number): Promise<string> {
+  async function login(timeoutMs: number, signal?: AbortSignal): Promise<string> {
     const body = await post([
       '00000000000000000000000000000000',
       'session',
       'login',
       { username: config.username, password: config.password, timeout: 60 },
-    ], timeoutMs);
+    ], timeoutMs, signal);
     const token = body[0]?.[2]?.ubus_rpc_session;
     if (typeof token !== 'string' || token.length < 16 || token.length > 128) {
       throw new Error('OpenWrt authentication response was invalid.');
@@ -61,9 +63,10 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
   }
 
   async function rpc<T extends Record<string, unknown>>(
-    session: string, object: string, method: string, args: Record<string, unknown>, timeoutMs: number,
+    session: string, object: string, method: string, args: Record<string, unknown>,
+    timeoutMs: number, signal?: AbortSignal,
   ): Promise<T> {
-    const body = await post([session, object, method, args], timeoutMs);
+    const body = await post([session, object, method, args], timeoutMs, signal);
     const envelope = body[0];
     if (envelope[0] !== 0 || !envelope[2] || typeof envelope[2] !== 'object') {
       throw new Error('OpenWrt RPC method failed.');
@@ -72,10 +75,10 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
   }
 
   async function inspect(context: AdapterContext) {
-    const session = await login(context.timeoutMs);
+    const session = await login(context.timeoutMs, context.signal);
     const [board] = await Promise.all([
-      rpc(session, 'system', 'board', {}, context.timeoutMs),
-      rpc(session, 'system', 'info', {}, context.timeoutMs),
+      rpc(session, 'system', 'board', {}, context.timeoutMs, context.signal),
+      rpc(session, 'system', 'info', {}, context.timeoutMs, context.signal),
     ]);
     const hostname = typeof board.hostname === 'string' ? board.hostname.slice(0, 100) : 'OpenWrt router';
     const model = typeof board.model === 'string' ? board.model.slice(0, 120) : undefined;
