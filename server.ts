@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
 import { revolutRouter } from './src/server/revolut.js';
 import { requireAdmin } from './src/server/admin-auth.js';
-import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword } from './src/server/customer-auth.js';
+import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession } from './src/server/customer-auth.js';
 import { getOrganizationAccess } from './src/server/org-permissions.js';
 import { listOrganizationDevices } from './src/server/org-network.js';
 import { listOrganizationSites } from './src/server/org-sites.js';
@@ -66,6 +66,47 @@ app.post('/api/auth/sign-in', async (req: Request, res: Response) => {
     res.status(status).json({
       error: status === 503 ? 'Customer authentication is not configured.' : 'Sign-in service is temporarily unavailable.',
     });
+  }
+});
+
+app.post('/api/auth/refresh', async (req: Request, res: Response) => {
+  const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
+  try {
+    const session = await refreshCustomerSession(refreshToken, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.json(session);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    if (reason === 'customer_auth_invalid_refresh_token') {
+      res.status(401).json({ error: 'The customer session has expired. Please sign in again.' });
+      return;
+    }
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({ error: status === 503 ? 'Customer authentication is not configured.' : 'Session refresh is temporarily unavailable.' });
+  }
+});
+
+app.post('/api/auth/sign-out', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+  try {
+    await revokeCustomerSession(accessToken, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(204).end();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_invalid_access_token' ? 401 : reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({ error: status === 401 ? 'The customer session is already invalid.' : status === 503 ? 'Customer authentication is not configured.' : 'Session revocation is temporarily unavailable.' });
   }
 });
 
