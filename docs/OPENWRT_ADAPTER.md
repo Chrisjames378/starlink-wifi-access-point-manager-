@@ -23,7 +23,7 @@ The adapter advertises health, inventory, wireless and client read capabilities 
 ## Security
 - Construct only in trusted server code after resolving credentials from a server-side secret store.
 - Never accept router URLs, usernames, passwords or credential references from browser input.
-- HTTPS is required; URL-embedded credentials, paths, query strings and fragments are rejected.
+- HTTPS is required; URL-embedded credentials, paths, query strings and fragments are rejected.\n- Server-resolved usernames and passwords are bounded in length and reject control characters before any RPC request.
 - Keep router management interfaces on a protected management network. Do not expose them publicly.
 - RPC requests are bounded by timeout and can be cancelled by the caller.
 - Mocked transport tests do not prove that a physical router is connected.
