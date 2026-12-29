@@ -51,6 +51,14 @@ export class SkyLinkApiError extends Error {
   }
 }
 
+export interface SkyLinkSignInResult {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  tokenType: 'bearer';
+  user: { id: string; email: string | null };
+}
+
 export interface SkyLinkApiOptions {
   baseUrl?: string;
   fetcher?: typeof fetch;
@@ -144,6 +152,43 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
   }
 
   return {
+    async signInCustomer(email: string, password: string): Promise<SkyLinkSignInResult> {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!normalizedEmail || normalizedEmail.length > 254 || password.length < 8 || password.length > 1024) {
+        throw new SkyLinkApiError('Enter a valid email address and password.', 400);
+      }
+      const response = await fetcher(`${baseUrl}/api/auth/sign-in`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, password }),
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        const messages: Record<number, string> = {
+          401: 'Email or password is incorrect.',
+          429: 'Too many sign-in attempts. Please wait before trying again.',
+          503: 'SkyLink customer services are not configured yet.',
+        };
+        throw new SkyLinkApiError(messages[response.status] ?? 'SkyLink sign-in is temporarily unavailable.', response.status);
+      }
+      let payload: unknown;
+      try { payload = await response.json(); } catch { throw invalidResponse(); }
+      if (!isRecord(payload) || !isText(payload.accessToken) || payload.accessToken.length > 8192 ||
+          !isText(payload.refreshToken) || payload.refreshToken.length > 8192 ||
+          typeof payload.expiresIn !== 'number' || !Number.isFinite(payload.expiresIn) ||
+          payload.tokenType !== 'bearer' || !isRecord(payload.user) ||
+          !UUID_PATTERN.test(String(payload.user.id ?? '')) || !isNullableText(payload.user.email)) throw invalidResponse();
+      return {
+        accessToken: payload.accessToken,
+        refreshToken: payload.refreshToken,
+        expiresIn: payload.expiresIn,
+        tokenType: 'bearer',
+        user: { id: payload.user.id as string, email: payload.user.email as string | null },
+      };
+    },
+
     async getCustomerSession(accessToken: string): Promise<SkyLinkCustomerSession> {
       return parseSession(await request<unknown>('/api/auth/session', accessToken));
     },
