@@ -16,6 +16,17 @@ export function NetworkWorkspaceView() {
   const [access, setAccess] = useState<SkyLinkOrganizationAccess | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [recoveryMessage, setRecoveryMessage] = useState('');
+
+  async function requestRecovery() {
+    setBusy(true); setError(''); setRecoveryMessage('');
+    try {
+      await api.requestPasswordRecovery(email);
+      setRecoveryMessage('If an account exists for that address, recovery instructions will be sent. Check your inbox and spam folder.');
+    } catch (cause) {
+      setError(cause instanceof SkyLinkApiError ? cause.message : 'Password recovery is temporarily unavailable.');
+    } finally { setBusy(false); }
+  }
 
   async function connect() {
     setBusy(true); setError(''); setOverview(null); setAccess(null); setSession(null); setOrganizationId('');
@@ -100,6 +111,7 @@ export function NetworkWorkspaceView() {
       <input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Your account password" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-sky-500 dark:border-slate-700"/>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" disabled={busy || !email.trim() || password.length < 8} onClick={connect} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in securely'}</button>
+        {!session && <button type="button" disabled={busy || !email.trim()} onClick={requestRecovery} className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-700">Forgot password?</button>}
         {session && <button type="button" onClick={disconnect} className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-700">Disconnect</button>}
         {session && <span className="text-xs text-emerald-600 dark:text-emerald-400">Session verified · {session.memberships.length} organization(s) · auto-refresh enabled</span>}
       </div>
@@ -111,6 +123,7 @@ export function NetworkWorkspaceView() {
         {access && <p className="mt-2 text-xs text-slate-500">Verified role: {access.role} · {access.capabilities.length} capabilities</p>}
         <button type="button" disabled={busy || !organizationId} onClick={loadNetwork} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-sky-500/50 px-4 py-2 text-sm font-semibold text-sky-600 disabled:opacity-50 dark:text-sky-400"><RefreshCw className="h-4 w-4"/> Load network</button>
       </div>}
+      {recoveryMessage && <p role="status" className="mt-4 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 text-sm text-sky-700 dark:text-sky-300">{recoveryMessage}</p>}
       {error && <p role="alert" className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-700 dark:text-amber-300">{error}</p>}
     </div>
     {overview && <div className="grid gap-4 md:grid-cols-3">
