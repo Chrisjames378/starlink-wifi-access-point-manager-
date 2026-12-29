@@ -63,6 +63,7 @@ export async function testOrganizationOpenWrtConnection(
     siteId: row.site_id.toLowerCase(),
     credentialRef: row.credential_ref.toLowerCase(),
     timeoutMs: 8000,
+    signal: AbortSignal.timeout(20000),
   };
   const runtime = await createOpenWrtDeviceRuntime(context, store, allowedHosts, fetcher);
   if (!runtime.ok) {
