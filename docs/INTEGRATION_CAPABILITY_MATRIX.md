@@ -118,3 +118,8 @@ The atomic registration RPC now binds each tenant-scoped idempotency key to a SH
 ## Customer-facing device onboarding
 
 The customer workspace now presents a device registration form to verified organization members whose access response includes `network:manage`. It uses the loaded tenant site list and supported vendor allowlist, posts through the bearer-authenticated API with an idempotency key, and reloads the overview after registration. Organization changes clear the selected site and previous registration status. The UI explicitly describes registration as inventory-only: no router connection, credential entry, or configuration change occurs. API client tests cover successful registration, invalid input, permission denial and idempotency conflict.
+
+
+### Registration and adapter validation follow-up
+
+The customer device form defaults to the first site returned for the selected organization if no site has yet been selected, while retaining tenant-scoped site selection. The registration migration's malformed/duplicated DDL was corrected and now has regression assertions for its fingerprint constraint, service-role grant and single RPC definition. OpenWrt credential validation now rejects actual ASCII control characters in both username and password; tests exercise real newline characters. These remain mocked/static checks, not a live router or database verification.
