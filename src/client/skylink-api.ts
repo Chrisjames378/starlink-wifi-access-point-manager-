@@ -190,7 +190,7 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
     },
 
     async refreshCustomerSession(refreshToken: string): Promise<SkyLinkSignInResult> {
-      if (!isText(refreshToken) || refreshToken.length < 10 || refreshToken.length > 8192 || /\\s/.test(refreshToken)) {
+      if (!isText(refreshToken) || refreshToken.length < 10 || refreshToken.length > 8192 || /\s/.test(refreshToken)) {
         throw new SkyLinkApiError('A valid refresh token is required.', 401);
       }
       const response = await fetcher(`${baseUrl}/api/auth/refresh`, {
