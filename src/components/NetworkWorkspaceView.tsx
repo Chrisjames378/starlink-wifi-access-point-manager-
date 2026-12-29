@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Activity, LockKeyhole, RefreshCw, Server, ShieldCheck } from 'lucide-react';
-import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview } from '../client/skylink-api';
+import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview, type SkyLinkOrganizationAccess } from '../client/skylink-api';
 
 const api = createSkyLinkApi();
 
@@ -9,6 +9,7 @@ export function NetworkWorkspaceView() {
   const [session, setSession] = useState<SkyLinkCustomerSession | null>(null);
   const [organizationId, setOrganizationId] = useState('');
   const [overview, setOverview] = useState<SkyLinkNetworkOverview | null>(null);
+  const [access, setAccess] = useState<SkyLinkOrganizationAccess | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -17,10 +18,12 @@ export function NetworkWorkspaceView() {
     try {
       const result = await api.getCustomerSession(token);
       setSession(result);
+      setAccess(null);
       setOrganizationId(result.memberships[0]?.organizationId ?? '');
       if (!result.memberships.length) setError('This account is not yet a member of a SkyLink organization.');
     } catch (cause) {
       setSession(null);
+      setAccess(null);
       setError(cause instanceof SkyLinkApiError ? cause.message : 'Could not verify this session. Check the service configuration and token.');
     } finally { setBusy(false); }
   }
@@ -29,6 +32,13 @@ export function NetworkWorkspaceView() {
     if (!organizationId) return;
     setBusy(true); setError(''); setOverview(null);
     try {
+      const permissions = await api.getOrganizationAccess(organizationId, token);
+      setAccess(permissions);
+      if (!permissions.capabilities.includes('network:read')) {
+        setOverview(null);
+        setError('Your organization role does not include network read access.');
+        return;
+      }
       const result = await api.getNetworkOverview(organizationId, token);
       setOverview(result);
     } catch (cause) {
@@ -61,6 +71,7 @@ export function NetworkWorkspaceView() {
         <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setOverview(null);}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
           {session.memberships.map(m => <option key={m.organizationId} value={m.organizationId}>{m.organizationId} · {m.role}</option>)}
         </select>
+        {access && <p className="mt-2 text-xs text-slate-500">Verified role: {access.role} · {access.capabilities.length} capabilities</p>}
         <button type="button" disabled={busy || !organizationId} onClick={loadNetwork} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-sky-500/50 px-4 py-2 text-sm font-semibold text-sky-600 disabled:opacity-50 dark:text-sky-400"><RefreshCw className="h-4 w-4"/> Load network</button>
       </div>}
       {error && <p role="alert" className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-700 dark:text-amber-300">{error}</p>}
