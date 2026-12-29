@@ -181,5 +181,26 @@ export function NetworkWorkspaceView() {
       </section>}
       {!overview.devices.length && <p className="text-sm text-slate-500">No devices registered yet. No live router connection is implied.</p>}
     </div>}
+    {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h3 className="font-semibold">Connected-client inventory</h3><p className="text-xs text-slate-500">Tenant-scoped records · read only · source-labelled</p></div>
+        <span className="text-xs text-slate-500">{overview.clients.length} client record(s)</span>
+      </div>
+      {overview.clients.length ? <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+        {overview.clients.map(client => {
+          const site = overview.sites.find(item => item.id === client.siteId);
+          const accessPoint = client.accessPointId ? overview.devices.find(item => item.id === client.accessPointId) : null;
+          return <article key={client.id} className="py-3 first:pt-0 last:pb-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium">{client.hostname ?? 'Unnamed client'}</p>
+              <span className={`rounded-full px-2 py-1 text-[10px] uppercase tracking-wide ${client.observationSource === 'live' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-slate-500/10 text-slate-500'}`}>{client.observationSource}</span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">MAC {client.macAddress} · {client.ipAddress ?? 'IP not recorded'} · {client.vendorHint ?? 'Vendor unknown'}</p>
+            <p className="mt-1 text-xs text-slate-500">Site: {site?.name ?? 'Unassigned site'} · Access point: {accessPoint?.displayName ?? (client.accessPointId ? 'Unlisted device' : 'Not associated')}</p>
+            <p className="mt-1 text-xs text-slate-500">Last observed: {client.lastSeenAt ? new Date(client.lastSeenAt).toLocaleString() : 'Not recorded'}</p>
+          </article>;
+        })}
+      </div> : <p className="mt-3 text-sm text-slate-500">No client records yet. SkyLink will show clients here once a supported device supplies observations.</p>}
+    </section>}
   </section>;
 }
