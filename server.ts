@@ -13,6 +13,7 @@ import { listOrganizationDevices } from './src/server/org-network.js';
 import { listOrganizationSites } from './src/server/org-sites.js';
 import { getOrganizationNetworkOverview } from './src/server/org-overview.js';
 import { listOrganizationClientTraffic } from './src/server/org-client-traffic.js';
+import { registerOrganizationDevice } from './src/server/register-device.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -647,6 +648,48 @@ app.get('/api/org/:organizationId/network/overview', async (req: Request, res: R
   }
 });
 
+app.post('/api/org/:organizationId/network/devices', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+  const requestId = req.get('idempotency-key') || '';
+  const config = {
+    supabaseUrl: process.env.SUPABASE_URL || '',
+    publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  };
+  try {
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const result = await registerOrganizationDevice(session, {
+      organizationId: req.params.organizationId,
+      siteId: body.siteId,
+      vendor: body.vendor,
+      displayName: body.displayName,
+      model: body.model,
+    }, requestId, config);
+    if (!result.ok) {
+      const status = result.reason === 'permission_denied' ? 403
+        : result.reason === 'invalid_input' ? 400
+        : result.reason === 'not_configured' ? 503 : 502;
+      res.status(status).json({ error: status === 403 ? 'Network management permission is required.'
+        : status === 400 ? 'The device registration details or Idempotency-Key are invalid.'
+        : status === 503 ? 'Device registration is not configured.'
+        : 'Device registration is temporarily unavailable.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(result.created ? 201 : 200).json({ deviceId: result.deviceId, created: result.created, managementMode: 'read_only', connectionState: 'unconfigured' });
+  } catch {
+    res.status(502).json({ error: 'Device registration is temporarily unavailable.' });
+  }
+});
 app.get('/api/org/:organizationId/network/traffic', async (req: Request, res: Response) => {
   const accessToken = readBearerToken(req.get('authorization'));
   if (!accessToken) {
