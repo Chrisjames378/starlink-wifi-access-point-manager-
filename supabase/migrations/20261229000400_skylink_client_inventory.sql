@@ -27,6 +27,7 @@ create policy "Members can read their network clients"
     select 1 from public.skylink_org_members m
     where m.organization_id = skylink_network_clients.organization_id
       and m.user_id = (select auth.uid())
+      and m.role in ('owner','admin','operator','viewer')
   ));
 revoke insert, update, delete on public.skylink_network_clients from anon, authenticated;
 grant select on public.skylink_network_clients to authenticated;
