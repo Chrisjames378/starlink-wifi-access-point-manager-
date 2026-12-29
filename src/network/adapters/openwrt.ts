@@ -44,7 +44,7 @@ function readCounter(value: unknown): number | undefined {
 function validIpv4(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 45) return undefined;
   const parts = value.split('.');
-  if (parts.length !== 4 || parts.some((part) => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) return undefined;
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return undefined;
   return parts.map(Number).join('.');
 }
 
