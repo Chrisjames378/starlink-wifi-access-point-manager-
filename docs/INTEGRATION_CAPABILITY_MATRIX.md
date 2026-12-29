@@ -103,3 +103,8 @@ This is historical observed traffic, not a forecast or a continuous throughput g
 `src/server/device-onboarding.ts` provides a tested validation and role gate for future device registration. It validates tenant/site UUIDs, supported vendors and bounded display/model fields; it ignores caller attempts to set management mode, connection state, capabilities or credentials. Accepted devices are forced to `read_only`, `unconfigured` and an empty capability list. Only Supabase-verified owner/admin/operator memberships have `network:manage`; viewer and billing roles are denied.
 
 This is not yet a public registration endpoint or database write. A future endpoint must verify site ownership within the organization, use server-only database credentials, rate-limit and audit registration. No migration has been applied and no router is contacted.
+
+
+## Atomic device registration API
+
+`POST /api/org/:organizationId/network/devices` now resolves the customer session server-side and requires an `Idempotency-Key` UUID. It uses the path organization ID (never a body-supplied tenant), checks `network:manage`, and calls a server-only RPC. The RPC independently verifies owner/admin/operator membership and site ownership, forces `read_only` + `unconfigured` + no capabilities, then creates the device, idempotency record and audit event in one transaction. The service-role-only function is covered by schema tests. The migration remains unapplied; the endpoint will return a configuration/database error until the dedicated SkyLink schema exists. No physical router is contacted.
