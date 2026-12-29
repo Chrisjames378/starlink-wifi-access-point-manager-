@@ -189,6 +189,29 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
       };
     },
 
+    async resetCustomerPassword(accessToken: string, newPassword: string): Promise<void> {
+      const token = requireToken(accessToken);
+      if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 1024) {
+        throw new SkyLinkApiError('Choose a password with at least 8 characters.', 400);
+      }
+      const response = await fetcher(`${baseUrl}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ newPassword }),
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        const messages: Record<number, string> = {
+          400: 'Choose a password with at least 8 characters.',
+          401: 'The password-reset link is invalid or has expired. Request a new one.',
+          503: 'SkyLink customer authentication is not configured yet.',
+        };
+        throw new SkyLinkApiError(messages[response.status] ?? 'Password could not be updated. Please try again.', response.status);
+      }
+    },
+
     async requestPasswordRecovery(email: string): Promise<void> {
       const normalizedEmail = email.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
