@@ -35,10 +35,25 @@ export interface SkyLinkNetworkDevice {
   updatedAt: string;
 }
 
-export interface SkyLinkNetworkClient {\n  id: string; siteId: string; accessPointId: string | null; macAddress: string; hostname: string | null;\n  ipAddress: string | null; vendorHint: string | null; observationSource: 'live' | 'cached' | 'estimated' | 'simulated';\n  firstSeenAt: string; lastSeenAt: string | null; updatedAt: string;\n}\n\nexport interface SkyLinkNetworkOverview {
+export interface SkyLinkNetworkClient {
+  id: string;
+  siteId: string;
+  accessPointId: string | null;
+  macAddress: string;
+  hostname: string | null;
+  ipAddress: string | null;
+  vendorHint: string | null;
+  observationSource: 'live' | 'cached' | 'estimated' | 'simulated';
+  firstSeenAt: string;
+  lastSeenAt: string | null;
+  updatedAt: string;
+}
+
+export interface SkyLinkNetworkOverview {
   organizationId: string;
   sites: SkyLinkNetworkSite[];
   devices: SkyLinkNetworkDevice[];
+  clients: SkyLinkNetworkClient[];
   source: 'supabase';
 }
 
