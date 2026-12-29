@@ -65,3 +65,10 @@ Migration `20261229000600_skylink_client_ingestion_rpc.sql` adds the transaction
 Authenticated customers with `network:read` can retrieve summaries from `GET /api/org/:organizationId/network/traffic`. The customer workspace now displays live-labelled download/upload rates, observed byte totals, sample count and counter resets. These are historical interval rates, not a promise of instantaneous throughput; the rate is unavailable until two valid samples exist.
 
 The endpoint and UI are code-complete and CI-tested, but no traffic data is currently ingested and migration `20261229000500_skylink_client_traffic.sql` remains unapplied. The API will not produce live metrics until the dedicated SkyLink database is configured and a physical router supplies genuine observations.
+
+
+## Network health alert rules
+
+`src/network/health-alerts.ts` derives conservative read-only alerts from the tenant-scoped overview already returned to an authenticated customer. It flags devices whose stored connection state is offline, error or degraded; stale/unknown device telemetry; and live-labelled client observations older than 15 minutes or without a valid last-seen time. Non-live client records are not treated as disconnected clients. Alerts are ordered by severity and include their stored observation time where available.
+
+These are freshness and stored-state indicators only. They do not actively ping devices, prove that a device is currently offline, or send email/SMS notifications. A real alert-delivery service requires configured notification destinations, consent, provider credentials, delivery retries and an auditable event lifecycle. The current implementation deliberately does not send notifications.
