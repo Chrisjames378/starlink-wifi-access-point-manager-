@@ -10,7 +10,7 @@ describe('SkyLink browser API client', () => {
       baseUrl: 'https://skylink.example/',
       fetcher: async (url, init) => {
         request = { url: String(url), init };
-        return new Response(JSON.stringify({ user: { id: 'user-id', email: null }, memberships: [] }), { status: 200 });
+        return new Response(JSON.stringify({ user: { id: '8b4e2d17-7f39-4d80-9e11-4c9b3f2a1d60', email: null }, memberships: [] }), { status: 200 });
       },
     });
     await api.getCustomerSession('short-lived-access-token');
