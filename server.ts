@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
 import { revolutRouter } from './src/server/revolut.js';
 import { requireAdmin } from './src/server/admin-auth.js';
-import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession } from './src/server/customer-auth.js';
+import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession, requestCustomerPasswordRecovery } from './src/server/customer-auth.js';
 import { getOrganizationAccess } from './src/server/org-permissions.js';
 import { listOrganizationDevices } from './src/server/org-network.js';
 import { listOrganizationSites } from './src/server/org-sites.js';
@@ -66,6 +66,45 @@ app.post('/api/auth/sign-in', async (req: Request, res: Response) => {
     res.status(status).json({
       error: status === 503 ? 'Customer authentication is not configured.' : 'Sign-in service is temporarily unavailable.',
     });
+  }
+});
+
+const customerRecoveryAttempts = new Map<string, { windowStart: number; count: number }>();
+
+app.post('/api/auth/recover', async (req: Request, res: Response) => {
+  const now = Date.now();
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  for (const [key, entry] of customerRecoveryAttempts) {
+    if (now - entry.windowStart >= 15 * 60 * 1000) customerRecoveryAttempts.delete(key);
+  }
+  if (customerRecoveryAttempts.size > 10000) customerRecoveryAttempts.clear();
+  const attempt = customerRecoveryAttempts.get(clientKey);
+  if (attempt && now - attempt.windowStart < 15 * 60 * 1000 && attempt.count >= 5) {
+    res.setHeader('Retry-After', '900');
+    res.status(429).json({ error: 'Please wait before requesting another recovery email.' });
+    return;
+  }
+  if (!attempt || now - attempt.windowStart >= 15 * 60 * 1000) {
+    customerRecoveryAttempts.set(clientKey, { windowStart: now, count: 1 });
+  } else {
+    attempt.count += 1;
+  }
+  const email = typeof req.body?.email === 'string' ? req.body.email : '';
+  try {
+    await requestCustomerPasswordRecovery(email, process.env.CUSTOMER_PASSWORD_RESET_REDIRECT_URL || '', {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(202).json({ message: 'If an account exists for that address, recovery instructions will be sent.' });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    if (reason === 'customer_auth_invalid_input') {
+      res.status(400).json({ error: 'Enter a valid email address.' });
+      return;
+    }
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({ error: status === 503 ? 'Customer recovery is not configured.' : 'Password recovery is temporarily unavailable.' });
   }
 });
 
