@@ -116,7 +116,7 @@ export async function signInCustomerWithPassword(
   try {
     const parsed = new URL(config.supabaseUrl);
     if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') throw new Error('invalid_supabase_url');
-    baseUrl = parsed.toString().replace(/\\/$/, '');
+    baseUrl = parsed.toString().replace(/\/$/, '');
   } catch {
     throw new Error('invalid_supabase_url');
   }
