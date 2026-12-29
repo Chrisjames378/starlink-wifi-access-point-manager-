@@ -12,6 +12,7 @@ create table if not exists public.skylink_device_registration_requests (
 
 alter table public.skylink_device_registration_requests enable row level security;
 revoke all on public.skylink_device_registration_requests from anon, authenticated;
+grant all on public.skylink_device_registration_requests to service_role;
 
 create or replace function public.skylink_register_network_device(
   p_organization_id uuid,
