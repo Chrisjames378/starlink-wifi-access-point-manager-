@@ -164,7 +164,7 @@ export async function refreshCustomerSession(
   config: Pick<CustomerAuthConfig, 'supabaseUrl' | 'publishableKey'>,
   fetcher: typeof fetch = fetch,
 ): Promise<CustomerPasswordSession> {
-  if (typeof refreshToken !== 'string' || refreshToken.length < 10 || refreshToken.length > 8192 || /\\s/.test(refreshToken)) {
+  if (typeof refreshToken !== 'string' || refreshToken.length < 10 || refreshToken.length > 8192 || /\s/.test(refreshToken)) {
     throw new Error('customer_auth_invalid_refresh_token');
   }
   if (!config.supabaseUrl || !config.publishableKey) throw new Error('customer_auth_not_configured');
@@ -172,7 +172,7 @@ export async function refreshCustomerSession(
   try {
     const parsed = new URL(config.supabaseUrl);
     if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') throw new Error('invalid_supabase_url');
-    baseUrl = parsed.toString().replace(/\\/$/, '');
+    baseUrl = parsed.toString().replace(/\/$/, '');
   } catch {
     throw new Error('invalid_supabase_url');
   }
@@ -217,13 +217,13 @@ export async function revokeCustomerSession(
   config: Pick<CustomerAuthConfig, 'supabaseUrl' | 'publishableKey'>,
   fetcher: typeof fetch = fetch,
 ): Promise<void> {
-  if (!accessToken || accessToken.length > 8192 || /\\s/.test(accessToken)) throw new Error('customer_auth_invalid_access_token');
+  if (!accessToken || accessToken.length > 8192 || /\s/.test(accessToken)) throw new Error('customer_auth_invalid_access_token');
   if (!config.supabaseUrl || !config.publishableKey) throw new Error('customer_auth_not_configured');
   let baseUrl: string;
   try {
     const parsed = new URL(config.supabaseUrl);
     if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') throw new Error('invalid_supabase_url');
-    baseUrl = parsed.toString().replace(/\\/$/, '');
+    baseUrl = parsed.toString().replace(/\/$/, '');
   } catch {
     throw new Error('invalid_supabase_url');
   }
