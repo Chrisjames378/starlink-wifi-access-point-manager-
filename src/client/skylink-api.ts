@@ -355,6 +355,45 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
       });
     },
 
+    async registerNetworkDevice(organizationId: string, accessToken: string, input: { siteId: string; vendor: string; displayName: string; model?: string }): Promise<{ deviceId: string; created: boolean }> {
+      const orgId = requireOrganizationId(organizationId);
+      const token = requireToken(accessToken);
+      if (!UUID_PATTERN.test(input.siteId) || !['starlink', 'openwrt', 'mikrotik', 'unifi', 'omada', 'cisco', 'aruba', 'ruckus', 'cambium', 'grandstream', 'glinet', 'pfsense', 'opnsense', 'other'].includes(input.vendor) ||
+          typeof input.displayName !== 'string' || !input.displayName.trim() || input.displayName.trim().length > 120 || /[\\u0000-\\u001f\\u007f]/.test(input.displayName) ||
+          (input.model !== undefined && (typeof input.model !== 'string' || input.model.trim().length > 120 || /[\\u0000-\\u001f\\u007f]/.test(input.model)))) {
+        throw new SkyLinkApiError('Enter a valid site, supported vendor and device name.', 400);
+      }
+      const idempotencyKey = crypto.randomUUID();
+      const response = await fetcher(`${baseUrl}/api/org/${orgId}/network/devices`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({ siteId: input.siteId.toLowerCase(), vendor: input.vendor, displayName: input.displayName.trim(), model: input.model?.trim() || null }),
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        const messages: Record<number, string> = {
+          400: 'Check the device details and try again.',
+          401: 'Your session has expired. Please sign in again.',
+          403: 'Your organization role cannot register network devices.',
+          409: 'This registration request conflicts with an earlier attempt. Refresh the network and try again.',
+          503: 'Device registration is not configured yet.',
+        };
+        throw new SkyLinkApiError(messages[response.status] ?? 'SkyLink could not register this device.', response.status);
+      }
+      let payload: unknown;
+      try { payload = await response.json(); } catch { throw invalidResponse(); }
+      if (!isRecord(payload) || !UUID_PATTERN.test(String(payload.deviceId ?? '')) || typeof payload.created !== 'boolean' ||
+          payload.managementMode !== 'read_only' || payload.connectionState !== 'unconfigured') throw invalidResponse();
+      return { deviceId: (payload.deviceId as string).toLowerCase(), created: payload.created };
+    },
     async getNetworkOverview(organizationId: string, accessToken: string): Promise<SkyLinkNetworkOverview> {
       return parseNetworkOverview(await request<unknown>(`/api/org/${requireOrganizationId(organizationId)}/network/overview`, accessToken));
     },
