@@ -674,7 +674,7 @@ app.post('/api/org/:organizationId/network/devices', async (req: Request, res: R
       displayName: body.displayName,
       model: body.model,
     }, requestId, config);
-    if (!result.ok) {
+    if (result.ok === false) {
       const status = result.reason === 'permission_denied' ? 403
         : result.reason === 'invalid_input' ? 400
         : result.reason === 'not_configured' ? 503 : 502;
