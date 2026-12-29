@@ -4,20 +4,22 @@
 
 The dashboard includes a separate **Workspace** navigation item for customer-scoped, read-only network data. It is intentionally separate from the local demo Nodes view.
 
-A customer supplies a Supabase Auth access token from an authenticated session. The browser keeps that token only in component memory and sends it as a Bearer token to the same-origin SkyLink API. It is not written to local storage or cookies by this component.
+Customers can sign in with their Supabase Auth email and password through `POST /api/auth/sign-in`. The server calls Supabase Auth with the publishable key and returns a validated access/refresh-token pair. The browser keeps the access token only in component memory and sends it as a Bearer token to the same-origin SkyLink API; it does not write tokens to local storage or cookies.
 
 The workspace:
-1. Verifies the token through `GET /api/auth/session`.
-2. Lists only memberships returned for the verified user.
-3. Requests `GET /api/org/:organizationId/access` and displays the verified role/capability count.
-4. Requires the `network:read` capability before requesting the network overview.
-5. Loads sites and registered devices through `GET /api/org/:organizationId/network/overview`.
+1. Submits credentials to `POST /api/auth/sign-in`; the server applies a basic per-IP in-memory throttle (eight attempts per 15-minute window).
+2. Verifies the returned access token through `GET /api/auth/session`.
+3. Lists only memberships returned for the verified user.
+4. Requests `GET /api/org/:organizationId/access` and displays the verified role/capability count.
+5. Requires the `network:read` capability before requesting the network overview.
+6. Loads sites and registered devices through `GET /api/org/:organizationId/network/overview`.
 
 ## Important limitations
 
-- The current UI does not provide email/password sign-in, signup, invitation acceptance, password recovery, or session refresh. The access-token field is a temporary integration bridge, not the final customer login experience.
+- Signup, invitation acceptance, password recovery, automatic refresh-token rotation, and provider-side session revocation are not yet implemented. The current Disconnect control clears the browser's in-memory session; it does not yet revoke the Supabase session.
 - This is a read-only overview. It does not discover routers, poll hardware, or execute configuration changes.
 - Device rows are database registrations, not proof that a physical router is connected or online.
+- The sign-in throttle is process-local and resets when the server restarts; it is not a substitute for a shared production rate limiter, account-level abuse controls, or edge protection.
 - Supabase project configuration and the reviewed migrations are prerequisites. No project credentials are embedded in the application and no migration is automatically applied.
 - The server's service-role key must remain server-side. Never expose it through a `VITE_*` variable.
 
@@ -27,4 +29,4 @@ Configure a dedicated SkyLink Supabase project with `SUPABASE_URL`, `VITE_SUPABA
 
 ## Validation
 
-The Workspace UI is covered by the repository's TypeScript check and production Vite build. API authorization and tenant isolation are covered by the server unit tests. A successful CI run does not establish that a live Supabase project, customer login, or physical network device is connected.
+The Workspace UI is covered by the repository's TypeScript check and production Vite build. API authorization, sign-in input handling, provider response validation, and tenant isolation are covered by server unit tests. A successful CI run does not establish that a live Supabase project, customer login, or physical network device is connected.
