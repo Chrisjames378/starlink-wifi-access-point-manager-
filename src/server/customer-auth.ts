@@ -240,3 +240,41 @@ export async function revokeCustomerSession(
   if (response.status === 401 || response.status === 403) throw new Error('customer_auth_invalid_access_token');
   if (!response.ok) throw new Error('customer_auth_provider_unavailable');
 }
+
+
+export async function requestCustomerPasswordRecovery(
+  email: string,
+  redirectUrl: string,
+  config: Pick<CustomerAuthConfig, 'supabaseUrl' | 'publishableKey'>,
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
+    throw new Error('customer_auth_invalid_input');
+  }
+  if (!config.supabaseUrl || !config.publishableKey || !redirectUrl) throw new Error('customer_auth_not_configured');
+  let baseUrl: string;
+  let safeRedirect: URL;
+  try {
+    const parsedBase = new URL(config.supabaseUrl);
+    if (parsedBase.protocol !== 'https:' && parsedBase.hostname !== 'localhost') throw new Error('invalid_supabase_url');
+    baseUrl = parsedBase.toString().replace(/\/$/, '');
+    safeRedirect = new URL(redirectUrl);
+    if ((safeRedirect.protocol !== 'https:' && safeRedirect.hostname !== 'localhost') ||
+        safeRedirect.username || safeRedirect.password || safeRedirect.hash) throw new Error('invalid_recovery_redirect');
+  } catch {
+    throw new Error('invalid_customer_recovery_config');
+  }
+  let response: Response;
+  try {
+    response = await fetcher(`${baseUrl}/auth/v1/recover?redirect_to=${encodeURIComponent(safeRedirect.toString())}`, {
+      method: 'POST',
+      headers: { apikey: config.publishableKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ email: normalizedEmail }),
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw new Error('customer_auth_provider_unavailable');
+  }
+  if (!response.ok) throw new Error('customer_auth_recovery_unavailable');
+}
