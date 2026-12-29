@@ -64,7 +64,9 @@ export async function ingestOpenWrtClientObservations(
     if ((baseUrl.protocol !== 'https:' && baseUrl.hostname !== 'localhost') || baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) throw new Error('invalid_supabase_url');
   } catch { throw new Error('client_ingestion_not_configured'); }
 
-  let clients: NetworkClient[];\n  try { clients = await adapter.listClients(context); }\n  catch { throw new Error('client_ingestion_adapter_failed'); }
+  let clients: NetworkClient[];
+  try { clients = await adapter.listClients(context); }
+  catch { throw new Error('client_ingestion_adapter_failed'); }
   if (!Array.isArray(clients)) throw new Error('client_ingestion_adapter_response_invalid');
   const unique = new Map<string, Record<string, unknown>>();
   let skippedNonLive = 0;
