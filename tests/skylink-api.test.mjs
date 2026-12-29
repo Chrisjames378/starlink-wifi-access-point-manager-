@@ -118,4 +118,22 @@ describe('SkyLink browser API client', () => {
     expect(new Headers(request.init.headers).get('Authorization')).toBe(`Bearer ${'a'.repeat(40)}`);
   });
 
+
+  test('requests password recovery without cookies and normalizes the email', async () => {
+    let request;
+    const api = createSkyLinkApi({
+      baseUrl: 'https://skylink.example',
+      fetcher: async (url, init) => {
+        request = { url: String(url), init };
+        return new Response(JSON.stringify({ message: 'If an account exists, instructions will be sent.' }), { status: 202 });
+      },
+    });
+    await api.requestPasswordRecovery(' Customer@Example.com ');
+    expect(request.url).toBe('https://skylink.example/api/auth/recover');
+    expect(request.init.method).toBe('POST');
+    expect(request.init.credentials).toBe('omit');
+    expect(request.init.cache).toBe('no-store');
+    expect(JSON.parse(request.init.body)).toEqual({ email: 'customer@example.com' });
+  });
+
 });
