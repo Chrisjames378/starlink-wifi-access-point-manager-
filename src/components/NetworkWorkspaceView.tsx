@@ -116,10 +116,11 @@ export function NetworkWorkspaceView() {
   }
 
   async function registerDevice() {
-    if (!session || !organizationId || !registrationSiteId || !access?.capabilities.includes('network:manage')) return;
+    const selectedSiteId = registrationSiteId || overview?.sites[0]?.id || '';
+    if (!session || !organizationId || !selectedSiteId || !access?.capabilities.includes('network:manage')) return;
     setBusy(true); setError(''); setRegistrationMessage('');
     try {
-      const result = await api.registerNetworkDevice(organizationId, token, { siteId: registrationSiteId, vendor: registrationVendor, displayName: registrationName, model: registrationModel || undefined });
+      const result = await api.registerNetworkDevice(organizationId, token, { siteId: selectedSiteId, vendor: registrationVendor, displayName: registrationName, model: registrationModel || undefined });
       setRegistrationName(''); setRegistrationModel('');
       setRegistrationMessage(result.created ? 'Device registered in read-only mode. It is not connected to the router yet.' : 'This registration was already completed.');
       await loadNetwork();
