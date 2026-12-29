@@ -35,7 +35,7 @@ export interface SkyLinkNetworkDevice {
   updatedAt: string;
 }
 
-export interface SkyLinkNetworkOverview {
+export interface SkyLinkNetworkClient {\n  id: string; siteId: string; accessPointId: string | null; macAddress: string; hostname: string | null;\n  ipAddress: string | null; vendorHint: string | null; observationSource: 'live' | 'cached' | 'estimated' | 'simulated';\n  firstSeenAt: string; lastSeenAt: string | null; updatedAt: string;\n}\n\nexport interface SkyLinkNetworkOverview {
   organizationId: string;
   sites: SkyLinkNetworkSite[];
   devices: SkyLinkNetworkDevice[];
@@ -93,7 +93,7 @@ function parseOrganizationAccess(value: unknown): SkyLinkOrganizationAccess {
 }
 
 function parseNetworkOverview(value: unknown): SkyLinkNetworkOverview {
-  if (!isRecord(value) || !UUID_PATTERN.test(String(value.organizationId ?? '')) || value.source !== 'supabase' || !Array.isArray(value.sites) || !Array.isArray(value.devices)) throw invalidResponse();
+  if (!isRecord(value) || !UUID_PATTERN.test(String(value.organizationId ?? '')) || value.source !== 'supabase' || !Array.isArray(value.sites) || !Array.isArray(value.devices) || !Array.isArray(value.clients)) throw invalidResponse();
   const sites: SkyLinkNetworkSite[] = value.sites.map(site => {
     if (!isRecord(site) || !UUID_PATTERN.test(String(site.id ?? '')) || !isText(site.name) || !isText(site.timezone) || !isText(site.createdAt)) throw invalidResponse();
     return { id: site.id as string, name: site.name, timezone: site.timezone, createdAt: site.createdAt };
@@ -102,7 +102,19 @@ function parseNetworkOverview(value: unknown): SkyLinkNetworkOverview {
     if (!isRecord(device) || !UUID_PATTERN.test(String(device.id ?? '')) || !UUID_PATTERN.test(String(device.siteId ?? '')) || !isText(device.vendor) || !isNullableText(device.model) || !isText(device.displayName) || !isText(device.managementMode) || !isText(device.connectionState) || !isTextArray(device.capabilities) || !isNullableText(device.lastSeenAt) || !['recent', 'stale', 'unknown'].includes(String(device.telemetryFreshness)) || !isText(device.updatedAt)) throw invalidResponse();
     return { id: device.id as string, siteId: device.siteId as string, vendor: device.vendor, model: device.model as string | null, displayName: device.displayName, managementMode: device.managementMode, connectionState: device.connectionState, capabilities: device.capabilities, lastSeenAt: device.lastSeenAt as string | null, telemetryFreshness: device.telemetryFreshness as SkyLinkNetworkDevice['telemetryFreshness'], updatedAt: device.updatedAt };
   });
-  return { organizationId: (value.organizationId as string).toLowerCase(), sites, devices, source: 'supabase' };
+  const clients: SkyLinkNetworkClient[] = value.clients.map(client => {
+    if (!isRecord(client) || !UUID_PATTERN.test(String(client.id ?? '')) || !UUID_PATTERN.test(String(client.siteId ?? '')) ||
+      !(client.accessPointId === null || UUID_PATTERN.test(String(client.accessPointId ?? ''))) ||
+      !/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(String(client.macAddress ?? '')) ||
+      !isNullableText(client.hostname) || !isNullableText(client.ipAddress) || !isNullableText(client.vendorHint) ||
+      !['live', 'cached', 'estimated', 'simulated'].includes(String(client.observationSource)) ||
+      !isText(client.firstSeenAt) || !isNullableText(client.lastSeenAt) || !isText(client.updatedAt)) throw invalidResponse();
+    return { id: client.id as string, siteId: client.siteId as string, accessPointId: client.accessPointId as string | null,
+      macAddress: client.macAddress as string, hostname: client.hostname as string | null, ipAddress: client.ipAddress as string | null,
+      vendorHint: client.vendorHint as string | null, observationSource: client.observationSource as SkyLinkNetworkClient['observationSource'],
+      firstSeenAt: client.firstSeenAt as string, lastSeenAt: client.lastSeenAt as string | null, updatedAt: client.updatedAt as string };
+  });
+  return { organizationId: (value.organizationId as string).toLowerCase(), sites, devices, clients, source: 'supabase' };
 }
 
 
