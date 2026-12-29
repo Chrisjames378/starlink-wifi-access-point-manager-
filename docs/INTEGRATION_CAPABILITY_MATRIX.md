@@ -113,3 +113,8 @@ This is not a live router connection. The authenticated registration route and a
 ## Registration idempotency hardening
 
 The atomic registration RPC now binds each tenant-scoped idempotency key to a SHA-256 fingerprint of the normalized site/vendor/name/model request. A transaction-scoped advisory lock serializes concurrent retries using the same key. An exact retry returns the original device ID without creating a second audit/device record; reusing the same key with different details is rejected and mapped to HTTP 409. The service rejects unsafe Supabase URL components, omits browser credentials, and does not expose provider error details. These guarantees are code- and schema-test covered; the migration remains unapplied.
+
+
+## Customer-facing device onboarding
+
+The customer workspace now presents a device registration form to verified organization members whose access response includes `network:manage`. It uses the loaded tenant site list and supported vendor allowlist, posts through the bearer-authenticated API with an idempotency key, and reloads the overview after registration. Organization changes clear the selected site and previous registration status. The UI explicitly describes registration as inventory-only: no router connection, credential entry, or configuration change occurs. API client tests cover successful registration, invalid input, permission denial and idempotency conflict.
