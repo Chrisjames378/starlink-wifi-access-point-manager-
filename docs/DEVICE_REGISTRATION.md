@@ -11,3 +11,7 @@ SkyLink now has a server-side registration service and a database RPC migration.
 
 ## Not yet live
 The migration `20261229000700_skylink_device_registration.sql` is committed but has NOT been applied. The HTTP route is present, but will fail closed until the dedicated SkyLink schema is configured and the migration is reviewed and applied. No production database, router credentials or physical device are connected. HTTP-level integration tests and hardware-in-the-loop verification remain outstanding; never accept actor IDs or roles from request bodies.
+
+## Customer workspace
+
+The authenticated customer workspace now exposes a registration form only when the verified organization access response includes `network:manage`. The form uses the organization's loaded site list and supported vendor allowlist, validates bounded device name/model values in the browser API client, and submits through the bearer-authenticated registration route with a fresh idempotency UUID. After success, it reloads the organization overview. New records remain `read_only` and `unconfigured`; the UI explicitly states that registration does not connect to or modify a router. Switching organizations clears the selected site and prior registration status.
