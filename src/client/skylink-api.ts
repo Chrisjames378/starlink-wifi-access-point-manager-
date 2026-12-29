@@ -58,6 +58,44 @@ export interface SkyLinkApiOptions {
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ROLES = new Set<SkyLinkMembership['role']>(['owner', 'admin', 'operator', 'viewer', 'billing']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function isText(value: unknown): value is string { return typeof value === 'string' && value.length > 0; }
+function isNullableText(value: unknown): value is string | null { return value === null || typeof value === 'string'; }
+function isTextArray(value: unknown): value is string[] { return Array.isArray(value) && value.every(item => typeof item === 'string'); }
+function invalidResponse(): SkyLinkApiError { return new SkyLinkApiError('SkyLink returned an unexpected response. Please try again.', 502); }
+
+function parseSession(value: unknown): SkyLinkCustomerSession {
+  if (!isRecord(value) || !isRecord(value.user) || !UUID_PATTERN.test(String(value.user.id ?? '')) || !isNullableText(value.user.email) || !Array.isArray(value.memberships)) throw invalidResponse();
+  const memberships: SkyLinkMembership[] = [];
+  for (const item of value.memberships) {
+    if (!isRecord(item) || !UUID_PATTERN.test(String(item.organizationId ?? '')) || typeof item.role !== 'string' || !ROLES.has(item.role as SkyLinkMembership['role'])) throw invalidResponse();
+    memberships.push({ organizationId: (item.organizationId as string).toLowerCase(), role: item.role as SkyLinkMembership['role'] });
+  }
+  return { user: { id: value.user.id as string, email: value.user.email as string | null }, memberships };
+}
+
+function parseOrganizationAccess(value: unknown): SkyLinkOrganizationAccess {
+  if (!isRecord(value) || !UUID_PATTERN.test(String(value.organizationId ?? '')) || typeof value.role !== 'string' || !ROLES.has(value.role as SkyLinkMembership['role']) || !isTextArray(value.capabilities)) throw invalidResponse();
+  return { organizationId: (value.organizationId as string).toLowerCase(), role: value.role as SkyLinkMembership['role'], capabilities: value.capabilities };
+}
+
+function parseNetworkOverview(value: unknown): SkyLinkNetworkOverview {
+  if (!isRecord(value) || !UUID_PATTERN.test(String(value.organizationId ?? '')) || value.source !== 'supabase' || !Array.isArray(value.sites) || !Array.isArray(value.devices)) throw invalidResponse();
+  const sites: SkyLinkNetworkSite[] = value.sites.map(site => {
+    if (!isRecord(site) || !UUID_PATTERN.test(String(site.id ?? '')) || !isText(site.name) || !isText(site.timezone) || !isText(site.createdAt)) throw invalidResponse();
+    return { id: site.id as string, name: site.name, timezone: site.timezone, createdAt: site.createdAt };
+  });
+  const devices: SkyLinkNetworkDevice[] = value.devices.map(device => {
+    if (!isRecord(device) || !UUID_PATTERN.test(String(device.id ?? '')) || !UUID_PATTERN.test(String(device.siteId ?? '')) || !isText(device.vendor) || !isNullableText(device.model) || !isText(device.displayName) || !isText(device.managementMode) || !isText(device.connectionState) || !isTextArray(device.capabilities) || !isNullableText(device.lastSeenAt) || !isText(device.updatedAt)) throw invalidResponse();
+    return { id: device.id as string, siteId: device.siteId as string, vendor: device.vendor, model: device.model as string | null, displayName: device.displayName, managementMode: device.managementMode, connectionState: device.connectionState, capabilities: device.capabilities, lastSeenAt: device.lastSeenAt as string | null, updatedAt: device.updatedAt };
+  });
+  return { organizationId: (value.organizationId as string).toLowerCase(), sites, devices, source: 'supabase' };
+}
+
 
 function requireToken(token: string): string {
   const normalized = token.trim();
@@ -100,18 +138,20 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
       };
       throw new SkyLinkApiError(messages[response.status] ?? 'SkyLink could not complete the request.', response.status);
     }
-    return await response.json() as T;
+    let payload: unknown;
+    try { payload = await response.json(); } catch { throw invalidResponse(); }
+    return payload as T;
   }
 
   return {
     async getCustomerSession(accessToken: string): Promise<SkyLinkCustomerSession> {
-      return request('/api/auth/session', accessToken);
+      return parseSession(await request<unknown>('/api/auth/session', accessToken));
     },
     async getOrganizationAccess(organizationId: string, accessToken: string): Promise<SkyLinkOrganizationAccess> {
-      return request(`/api/org/${requireOrganizationId(organizationId)}/access`, accessToken);
+      return parseOrganizationAccess(await request<unknown>(`/api/org/${requireOrganizationId(organizationId)}/access`, accessToken));
     },
     async getNetworkOverview(organizationId: string, accessToken: string): Promise<SkyLinkNetworkOverview> {
-      return request(`/api/org/${requireOrganizationId(organizationId)}/network/overview`, accessToken);
+      return parseNetworkOverview(await request<unknown>(`/api/org/${requireOrganizationId(organizationId)}/network/overview`, accessToken));
     },
   };
 }
