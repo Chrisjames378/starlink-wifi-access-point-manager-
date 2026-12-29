@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession, requestCustomerPasswordRecovery } from '../src/server/customer-auth.js';
+import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession, requestCustomerPasswordRecovery, updateCustomerPassword } from '../src/server/customer-auth.js';
 
 const config = {
   supabaseUrl: 'https://example.supabase.co',
@@ -150,6 +150,27 @@ describe('SkyLink customer session resolver', () => {
       async () => new Response('{}'))).rejects.toThrow('customer_auth_invalid_input');
     await expect(requestCustomerPasswordRecovery('customer@example.com', 'javascript:alert(1)', config,
       async () => new Response('{}'))).rejects.toThrow('invalid_customer_recovery_config');
+  });
+
+
+  test('updates password using the recovery access token without service-role credentials', async () => {
+    let request;
+    await updateCustomerPassword('a'.repeat(40), 'new-secure-password', config, async (url, init) => {
+      request = { url: String(url), init };
+      return new Response(JSON.stringify({ id: userId }), { status: 200 });
+    });
+    expect(request.url).toBe('https://example.supabase.co/auth/v1/user');
+    expect(request.init.method).toBe('PUT');
+    expect(JSON.parse(request.init.body)).toEqual({ password: 'new-secure-password' });
+    expect(new Headers(request.init.headers).get('apikey')).toBe(config.publishableKey);
+    expect(new Headers(request.init.headers).get('Authorization')).toBe(`Bearer ${'a'.repeat(40)}`);
+  });
+
+  test('rejects short passwords and invalid recovery tokens before provider requests', async () => {
+    await expect(updateCustomerPassword('a'.repeat(40), 'short', config,
+      async () => new Response('{}', { status: 200 }))).rejects.toThrow('customer_auth_invalid_password');
+    await expect(updateCustomerPassword('bad token', 'long-enough-password', config,
+      async () => new Response('{}', { status: 200 }))).rejects.toThrow('customer_auth_invalid_access_token');
   });
 
 });
