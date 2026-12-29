@@ -1,5 +1,3 @@
-import type { ClientTrafficSummary } from './traffic-types';
-
 export type DiagnosticSeverity = 'warning' | 'info';
 export interface NetworkDiagnostic {
   id: string;
