@@ -44,7 +44,7 @@ export function NetworkWorkspaceView() {
   const [routerPassword, setRouterPassword] = useState('');
   const [credentialMessage, setCredentialMessage] = useState('');
   const [testingDeviceId, setTestingDeviceId] = useState('');
-  const [connectionResults, setConnectionResults] = useState<Record<string, { state: string; checkedAt: string; latencyMs: number | null; deviceName: string | null; model: string | null; connectedClientCount: number | null; clientsRead: boolean; source: 'live' } | { error: string }>>({});
+  const [connectionResults, setConnectionResults] = useState<Record<string, { state: 'online' | 'offline' | 'degraded' | 'error'; checkedAt: string; latencyMs: number | null; deviceName: string | null; model: string | null; connectedClientCount: number | null; clientsRead: boolean; source: 'live' } | { error: string } | undefined>>({});
 
   async function requestRecovery() {
     setBusy(true); setError(''); setRecoveryMessage('');
@@ -151,7 +151,7 @@ export function NetworkWorkspaceView() {
   async function testOpenWrtConnection(deviceId: string) {
     if (!organizationId || !token || !access?.capabilities.includes('network:manage')) return;
     setTestingDeviceId(deviceId);
-    setConnectionResults(previous => ({ ...previous, [deviceId]: undefined as never }));
+    setConnectionResults(previous => { const next = { ...previous }; delete next[deviceId]; return next; });
     try {
       const result = await api.testNetworkDeviceConnection(organizationId, deviceId, token);
       setConnectionResults(previous => ({ ...previous, [deviceId]: result }));
