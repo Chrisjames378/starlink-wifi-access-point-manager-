@@ -167,7 +167,7 @@ describe('SkyLink browser API client', () => {
             clientId: '8b4e2d17-7f39-4d80-9e11-4c9b3f2a1d60', samples: 2,
             latestObservedAt: '2026-01-01T00:00:10.000Z', receivedBytes: 100,
             sentBytes: 200, receiveBytesPerSecond: 10, sendBytesPerSecond: 20,
-            intervalSeconds: 10, counterResets: 0, source: 'live',
+            intervalSeconds: 10, counterResets: 0, hourlyTrend: [{ hour: '2026-01-01T00:00:00.000Z', receivedBytes: 100, sentBytes: 200, intervals: 1 }], source: 'live',
           }],
         }), { status: 200 });
       },
