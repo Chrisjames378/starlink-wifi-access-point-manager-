@@ -240,6 +240,17 @@ export function NetworkWorkspaceView() {
               <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900/60"><p className="text-xs text-slate-500">Download rate</p><p className="mt-1 text-lg font-semibold">{formatRate(item.receiveBytesPerSecond)}</p><p className="text-xs text-slate-500">{formatBytes(item.receivedBytes)} observed</p></div>
               <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900/60"><p className="text-xs text-slate-500">Upload rate</p><p className="mt-1 text-lg font-semibold">{formatRate(item.sendBytesPerSecond)}</p><p className="text-xs text-slate-500">{formatBytes(item.sentBytes)} observed</p></div>
             </div>
+            {item.hourlyTrend.length > 0 && <div className="mt-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+              <p className="text-xs font-medium">Hourly traffic history (UTC)</p>
+              <div className="mt-2 space-y-2">
+                {item.hourlyTrend.slice(-6).map(bucket => <div key={bucket.hour} className="grid grid-cols-[5rem_1fr_1fr] gap-2 text-xs">
+                  <span className="text-slate-500">{new Date(bucket.hour).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}</span>
+                  <span>↓ {formatBytes(bucket.receivedBytes)}</span>
+                  <span>↑ {formatBytes(bucket.sentBytes)}</span>
+                </div>)}
+              </div>
+              <p className="mt-2 text-[10px] text-slate-500">Completed counter intervals grouped by UTC hour; empty hours are omitted.</p>
+            </div>}
             <p className="mt-2 text-xs text-slate-500">Last sample: {new Date(item.latestObservedAt).toLocaleString()} · Counter resets: {item.counterResets}</p>
           </article>;
         })}
