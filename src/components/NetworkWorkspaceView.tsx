@@ -14,7 +14,7 @@ export function NetworkWorkspaceView() {
   const [error, setError] = useState('');
 
   async function connect() {
-    setBusy(true); setError(''); setOverview(null);
+    setBusy(true); setError(''); setOverview(null); setAccess(null); setSession(null); setOrganizationId('');
     try {
       const result = await api.getCustomerSession(token);
       setSession(result);
@@ -47,7 +47,7 @@ export function NetworkWorkspaceView() {
   }
 
   function disconnect() {
-    setToken(''); setSession(null); setOrganizationId(''); setOverview(null); setError('');
+    setToken(''); setSession(null); setOrganizationId(''); setOverview(null); setAccess(null); setError('');
   }
 
   return <section className="space-y-5">
