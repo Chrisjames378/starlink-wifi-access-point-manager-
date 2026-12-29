@@ -31,6 +31,7 @@ export interface SkyLinkNetworkDevice {
   connectionState: string;
   capabilities: string[];
   lastSeenAt: string | null;
+  telemetryFreshness: 'recent' | 'stale' | 'unknown';
   updatedAt: string;
 }
 
@@ -98,8 +99,8 @@ function parseNetworkOverview(value: unknown): SkyLinkNetworkOverview {
     return { id: site.id as string, name: site.name, timezone: site.timezone, createdAt: site.createdAt };
   });
   const devices: SkyLinkNetworkDevice[] = value.devices.map(device => {
-    if (!isRecord(device) || !UUID_PATTERN.test(String(device.id ?? '')) || !UUID_PATTERN.test(String(device.siteId ?? '')) || !isText(device.vendor) || !isNullableText(device.model) || !isText(device.displayName) || !isText(device.managementMode) || !isText(device.connectionState) || !isTextArray(device.capabilities) || !isNullableText(device.lastSeenAt) || !isText(device.updatedAt)) throw invalidResponse();
-    return { id: device.id as string, siteId: device.siteId as string, vendor: device.vendor, model: device.model as string | null, displayName: device.displayName, managementMode: device.managementMode, connectionState: device.connectionState, capabilities: device.capabilities, lastSeenAt: device.lastSeenAt as string | null, updatedAt: device.updatedAt };
+    if (!isRecord(device) || !UUID_PATTERN.test(String(device.id ?? '')) || !UUID_PATTERN.test(String(device.siteId ?? '')) || !isText(device.vendor) || !isNullableText(device.model) || !isText(device.displayName) || !isText(device.managementMode) || !isText(device.connectionState) || !isTextArray(device.capabilities) || !isNullableText(device.lastSeenAt) || !['recent', 'stale', 'unknown'].includes(String(device.telemetryFreshness)) || !isText(device.updatedAt)) throw invalidResponse();
+    return { id: device.id as string, siteId: device.siteId as string, vendor: device.vendor, model: device.model as string | null, displayName: device.displayName, managementMode: device.managementMode, connectionState: device.connectionState, capabilities: device.capabilities, lastSeenAt: device.lastSeenAt as string | null, telemetryFreshness: device.telemetryFreshness as SkyLinkNetworkDevice['telemetryFreshness'], updatedAt: device.updatedAt };
   });
   return { organizationId: (value.organizationId as string).toLowerCase(), sites, devices, source: 'supabase' };
 }
