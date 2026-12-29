@@ -82,4 +82,40 @@ describe('SkyLink browser API client', () => {
     });
   });
 
+
+  test('refreshes a session without cookies and validates rotated tokens', async () => {
+    let request;
+    const api = createSkyLinkApi({
+      baseUrl: 'https://skylink.example',
+      fetcher: async (url, init) => {
+        request = { url: String(url), init };
+        return new Response(JSON.stringify({
+          accessToken: 'n'.repeat(40), refreshToken: 'z'.repeat(40), expiresIn: 1800,
+          tokenType: 'bearer', user: { id: '8b4e2d17-7f39-4d80-9e11-4c9b3f2a1d60', email: 'customer@example.com' },
+        }), { status: 200 });
+      },
+    });
+    const next = await api.refreshCustomerSession('r'.repeat(40));
+    expect(request.url).toBe('https://skylink.example/api/auth/refresh');
+    expect(request.init.credentials).toBe('omit');
+    expect(request.init.cache).toBe('no-store');
+    expect(JSON.parse(request.init.body).refreshToken).toBe('r'.repeat(40));
+    expect(next.refreshToken).toBe('z'.repeat(40));
+  });
+
+  test('calls server-side sign-out with bearer authorization', async () => {
+    let request;
+    const api = createSkyLinkApi({
+      baseUrl: 'https://skylink.example',
+      fetcher: async (url, init) => {
+        request = { url: String(url), init };
+        return new Response(null, { status: 204 });
+      },
+    });
+    await api.signOutCustomer('a'.repeat(40));
+    expect(request.url).toBe('https://skylink.example/api/auth/sign-out');
+    expect(request.init.method).toBe('POST');
+    expect(new Headers(request.init.headers).get('Authorization')).toBe(`Bearer ${'a'.repeat(40)}`);
+  });
+
 });
