@@ -96,6 +96,9 @@ export function NetworkWorkspaceView() {
     }
   }
 
+  const onlineDevices = overview?.devices.filter(device => device.connectionState === 'online').length ?? 0;
+  const attentionDevices = overview?.devices.filter(device => ['offline', 'degraded', 'error'].includes(device.connectionState)).length ?? 0;
+
   return <section className="space-y-5">
     <header>
       <div className="flex items-center gap-2 text-sky-500"><ShieldCheck className="h-5 w-5"/><span className="text-xs font-semibold uppercase tracking-widest">Customer workspace</span></div>
@@ -131,9 +134,47 @@ export function NetworkWorkspaceView() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><div className="flex items-center gap-2 text-xs text-slate-500"><Server className="h-4 w-4"/> Sites</div><p className="mt-2 text-2xl font-semibold">{overview.sites.length}</p></div>
       <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><div className="flex items-center gap-2 text-xs text-slate-500"><Activity className="h-4 w-4"/> Registered devices</div><p className="mt-2 text-2xl font-semibold">{overview.devices.length}</p></div>
     </div>}
-    {overview && <div className="grid gap-4 lg:grid-cols-2">
-      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><h3 className="font-semibold">Sites</h3>{overview.sites.length ? overview.sites.map(site => <div key={site.id} className="mt-3 border-t border-slate-100 pt-3 text-sm dark:border-slate-800"><p className="font-medium">{site.name}</p><p className="text-xs text-slate-500">{site.timezone}</p></div>) : <p className="mt-3 text-sm text-slate-500">No sites registered yet.</p>}</div>
-      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><h3 className="font-semibold">Devices</h3>{overview.devices.length ? overview.devices.map(device => <div key={device.id} className="mt-3 border-t border-slate-100 pt-3 text-sm dark:border-slate-800"><div className="flex justify-between gap-3"><p className="font-medium">{device.displayName}</p><span className="text-xs text-slate-500">{device.connectionState}</span></div><p className="text-xs text-slate-500">{device.vendor} · {device.model ?? 'Model not supplied'} · {device.managementMode}</p></div>) : <p className="mt-3 text-sm text-slate-500">No devices registered yet. No live router connection is implied.</p>}</div>
+    {overview && <div className="grid gap-4 sm:grid-cols-2">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
+        <p className="text-xs text-slate-500">Registered devices online</p>
+        <p className="mt-1 text-2xl font-semibold">{onlineDevices}</p>
+      </div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
+        <p className="text-xs text-slate-500">Devices needing attention</p>
+        <p className="mt-1 text-2xl font-semibold">{attentionDevices}</p>
+      </div>
+    </div>}
+    {overview && <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold">Unified site inventory</h3>
+        <span className="text-xs text-slate-500">Database records · read only</span>
+      </div>
+      {overview.sites.length ? overview.sites.map(site => {
+        const siteDevices = overview.devices.filter(device => device.siteId === site.id);
+        return <section key={site.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div><h4 className="font-semibold">{site.name}</h4><p className="text-xs text-slate-500">{site.timezone}</p></div>
+            <span className="text-xs text-slate-500">{siteDevices.length} device(s)</span>
+          </div>
+          {siteDevices.length ? <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+            {siteDevices.map(device => <article key={device.id} className="py-3 first:pt-0 last:pb-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium text-sm">{device.displayName}</p>
+                <span className={`rounded-full px-2 py-1 text-xs ${device.connectionState === 'online' ? 'bg-emerald-500/10 text-emerald-600' : device.connectionState === 'unconfigured' ? 'bg-slate-500/10 text-slate-500' : 'bg-amber-500/10 text-amber-600'}`}>{device.connectionState}</span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{device.vendor} · {device.model ?? 'Model not supplied'} · {device.managementMode.replace('_', ' ')}</p>
+              <p className="mt-1 text-xs text-slate-500">Last seen: {device.lastSeenAt ?? 'Not yet recorded'} · Updated: {device.updatedAt}</p>
+              {device.capabilities.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{device.capabilities.map(capability => <span key={capability} className="rounded bg-slate-100 px-2 py-1 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{capability}</span>)}</div>}
+            </article>)}
+          </div> : <p className="mt-3 text-sm text-slate-500">No devices registered at this site.</p>}
+        </section>;
+      }) : <p className="rounded-xl border border-slate-200 p-4 text-sm text-slate-500 dark:border-slate-800">No sites registered yet.</p>}
+      {overview.devices.some(device => !overview.sites.some(site => site.id === device.siteId)) && <section className="rounded-xl border border-amber-500/30 p-4">
+        <h4 className="font-semibold text-sm">Unassigned site records</h4>
+        <p className="mt-1 text-xs text-slate-500">Some device records reference a site that is not in this overview. They are shown separately rather than silently hidden.</p>
+        {overview.devices.filter(device => !overview.sites.some(site => site.id === device.siteId)).map(device => <p key={device.id} className="mt-2 text-sm">{device.displayName} · {device.vendor} · {device.connectionState}</p>)}
+      </section>}
+      {!overview.devices.length && <p className="text-sm text-slate-500">No devices registered yet. No live router connection is implied.</p>}
     </div>}
   </section>;
 }
