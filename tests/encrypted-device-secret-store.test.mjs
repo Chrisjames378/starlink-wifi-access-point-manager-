@@ -21,7 +21,7 @@ describe('encrypted Supabase device secret store', () => {
       request = { url: String(url), init };
       return Response.json([{
         id: binding.credentialRef, organization_id: binding.organizationId, device_id: binding.deviceId,
-        vendor: 'openwrt', ...encrypted,
+        vendor: 'openwrt', key_version: encrypted.keyVersion, ciphertext: encrypted.ciphertext, nonce: encrypted.nonce, auth_tag: encrypted.authTag,
       }]);
     });
     const result = await store.get(binding.credentialRef);
@@ -49,7 +49,7 @@ describe('encrypted Supabase device secret store', () => {
     const store = createEncryptedDeviceSecretStore({ supabaseUrl: 'https://project.supabase.co', serviceRoleKey: 'secret' },
       keyring, async () => Response.json([{
         id: binding.credentialRef, organization_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-        device_id: binding.deviceId, vendor: 'openwrt', ...encrypted,
+        device_id: binding.deviceId, vendor: 'openwrt', key_version: encrypted.keyVersion, ciphertext: encrypted.ciphertext, nonce: encrypted.nonce, auth_tag: encrypted.authTag,
       }]));
     await expect(store.get(binding.credentialRef)).rejects.toThrow();
   });
