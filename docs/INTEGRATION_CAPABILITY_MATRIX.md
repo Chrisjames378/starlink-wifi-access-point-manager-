@@ -82,3 +82,10 @@ This is an explainable rule engine, not a generative AI model or predictive anom
 
 
 The diagnostics engine also correlates stale observations across an access point: when at least three live-labelled client records associated with the same AP exceed the 15-minute freshness window, it raises a possible shared access-point/collector issue. This is a cautious correlation, not proof of an AP outage; simulated/cached clients and fresh observations are excluded. The freshness window is validated and can be overridden in unit tests, while the customer workspace uses the conservative 15-minute default.
+
+
+## Historical client traffic trends
+
+Client traffic summaries now include up to 24 UTC-hour buckets derived from valid adjacent live cumulative-counter observations. Each bucket reports received bytes, sent bytes and the number of completed counter intervals; counter-reset intervals and non-live observations are excluded. The customer workspace displays the latest six populated buckets per client. Empty hours are omitted rather than shown as zero usage.
+
+This is historical observed traffic, not a forecast or a continuous throughput graph. The first counter sample in the requested query window has no preceding baseline in that response, so its traffic delta is not counted. A bucket is only as complete as the stored observations and may represent partial-hour coverage. No physical router has yet been verified in this environment, so the feature remains empty until trusted live observations are ingested.
