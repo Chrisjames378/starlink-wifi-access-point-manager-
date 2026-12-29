@@ -96,3 +96,10 @@ This is historical observed traffic, not a forecast or a continuous throughput g
 `src/server/device-credentials.ts` now defines a fail-closed resolver contract for OpenWrt credentials. It accepts only a persisted reference and trusted server-created organization/device scope, rejects cross-tenant or cross-device secret substitution, validates HTTPS origins and credential bounds, and returns non-sensitive failure codes. Unit tests cover missing/malformed references, unknown secrets, tenant mismatch, invalid endpoints and secret-store failures.
 
 **Important limitation:** this is a resolver interface with an injected secret-store contract, not a deployed vault. No secret-manager backend, onboarding API, credential persistence or physical router is connected. The adapter registry remains empty. Do not claim router integration is live until those pieces and hardware-in-the-loop tests are completed.
+
+
+## Device onboarding validation
+
+`src/server/device-onboarding.ts` provides a tested validation and role gate for future device registration. It validates tenant/site UUIDs, supported vendors and bounded display/model fields; it ignores caller attempts to set management mode, connection state, capabilities or credentials. Accepted devices are forced to `read_only`, `unconfigured` and an empty capability list. Only Supabase-verified owner/admin/operator memberships have `network:manage`; viewer and billing roles are denied.
+
+This is not yet a public registration endpoint or database write. A future endpoint must verify site ownership within the organization, use server-only database credentials, rate-limit and audit registration. No migration has been applied and no router is contacted.
