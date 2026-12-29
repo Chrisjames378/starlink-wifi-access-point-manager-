@@ -394,6 +394,83 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
           payload.managementMode !== 'read_only' || payload.connectionState !== 'unconfigured') throw invalidResponse();
       return { deviceId: (payload.deviceId as string).toLowerCase(), created: payload.created };
     },
+    async saveOpenWrtCredentials(organizationId: string, deviceId: string, accessToken: string, input: { baseUrl: string; username: string; password: string }): Promise<{ credentialRef: string; rotated: boolean }> {
+      const orgId = requireOrganizationId(organizationId);
+      const token = requireToken(accessToken);
+      if (!UUID_PATTERN.test(deviceId) || typeof input.baseUrl !== 'string' || typeof input.username !== 'string' ||
+          typeof input.password !== 'string' || !input.username.trim() || input.username.trim().length > 128 ||
+          !input.password || input.password.length > 256 || /[\u0000-\u001f\u007f]/.test(input.username) ||
+          /[\u0000-\u001f\u007f]/.test(input.password)) {
+        throw new SkyLinkApiError('Enter a valid HTTPS router address, username and password.', 400);
+      }
+      let routerUrl: URL;
+      try { routerUrl = new URL(input.baseUrl); } catch { throw new SkyLinkApiError('Enter a valid HTTPS router address.', 400); }
+      if (routerUrl.protocol !== 'https:' || routerUrl.username || routerUrl.password || routerUrl.pathname !== '/' || routerUrl.search || routerUrl.hash) {
+        throw new SkyLinkApiError('Use an HTTPS router origin without a path or embedded credentials.', 400);
+      }
+      const response = await fetcher(`${baseUrl}/api/org/${orgId}/network/devices/${deviceId.toLowerCase()}/credentials`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ baseUrl: routerUrl.origin, username: input.username.trim(), password: input.password }),
+        cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        const messages: Record<number, string> = {
+          400: 'Check the HTTPS router address and credentials.',
+          401: 'Your session has expired. Please sign in again.',
+          403: 'Your organization role cannot manage router credentials.',
+          404: 'The OpenWrt device was not found in this organization.',
+          429: 'Too many credential setup attempts. Wait before trying again.',
+          503: 'The encrypted device credential vault is not configured yet.',
+        };
+        throw new SkyLinkApiError(messages[response.status] ?? 'Router credentials could not be saved.', response.status);
+      }
+      let payload: unknown;
+      try { payload = await response.json(); } catch { throw invalidResponse(); }
+      if (!isRecord(payload) || !UUID_PATTERN.test(String(payload.credentialRef ?? '')) ||
+          typeof payload.rotated !== 'boolean' || payload.connectionState !== 'unconfigured') throw invalidResponse();
+      return { credentialRef: (payload.credentialRef as string).toLowerCase(), rotated: payload.rotated };
+    },
+
+    async testNetworkDeviceConnection(organizationId: string, deviceId: string, accessToken: string): Promise<{
+      state: 'online' | 'offline' | 'degraded' | 'error'; checkedAt: string; latencyMs: number | null;
+      deviceName: string | null; model: string | null; connectedClientCount: number | null; clientsRead: boolean; source: 'live';
+    }> {
+      const orgId = requireOrganizationId(organizationId);
+      const token = requireToken(accessToken);
+      if (!UUID_PATTERN.test(deviceId)) throw new SkyLinkApiError('A valid device ID is required.', 400);
+      const response = await fetcher(`${baseUrl}/api/org/${orgId}/network/devices/${deviceId.toLowerCase()}/connection-test`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+        cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(Math.max(timeoutMs, 25000)),
+      });
+      if (!response.ok) {
+        const messages: Record<number, string> = {
+          401: 'Your session has expired. Please sign in again.',
+          403: 'Your organization role cannot test router connections.',
+          404: 'The device was not found in this organization.',
+          409: 'Save OpenWrt credentials before testing this device.',
+          429: 'Too many router connection tests. Wait before trying again.',
+          503: 'Read-only router connection testing is not enabled yet.',
+        };
+        throw new SkyLinkApiError(messages[response.status] ?? 'The router connection test failed.', response.status);
+      }
+      let payload: unknown;
+      try { payload = await response.json(); } catch { throw invalidResponse(); }
+      if (!isRecord(payload) || payload.ok !== true || !['online', 'offline', 'degraded', 'error'].includes(String(payload.state)) ||
+          !isText(payload.checkedAt) || !Number.isFinite(Date.parse(payload.checkedAt)) ||
+          !(payload.latencyMs === null || (typeof payload.latencyMs === 'number' && Number.isFinite(payload.latencyMs) && payload.latencyMs >= 0)) ||
+          !isNullableText(payload.deviceName) || !isNullableText(payload.model) ||
+          !(payload.connectedClientCount === null || (Number.isSafeInteger(payload.connectedClientCount) && (payload.connectedClientCount as number) >= 0)) ||
+          typeof payload.clientsRead !== 'boolean' || payload.source !== 'live') throw invalidResponse();
+      return {
+        state: payload.state as 'online' | 'offline' | 'degraded' | 'error', checkedAt: payload.checkedAt,
+        latencyMs: payload.latencyMs as number | null, deviceName: payload.deviceName as string | null,
+        model: payload.model as string | null, connectedClientCount: payload.connectedClientCount as number | null,
+        clientsRead: payload.clientsRead, source: 'live',
+      };
+    },
+
     async getNetworkOverview(organizationId: string, accessToken: string): Promise<SkyLinkNetworkOverview> {
       return parseNetworkOverview(await request<unknown>(`/api/org/${requireOrganizationId(organizationId)}/network/overview`, accessToken));
     },
