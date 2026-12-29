@@ -16,6 +16,7 @@ import { listOrganizationClientTraffic } from './src/server/org-client-traffic.j
 import { registerOrganizationDevice } from './src/server/register-device.js';
 import { loadDeviceSecretKeyring } from './src/server/device-secret-keyring.js';
 import { storeOrganizationDeviceSecret } from './src/server/store-device-secret.js';
+import { testOrganizationOpenWrtConnection } from './src/server/test-openwrt-connection.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -694,6 +695,94 @@ app.post('/api/org/:organizationId/network/devices', async (req: Request, res: R
     res.status(502).json({ error: 'Device registration is temporarily unavailable.' });
   }
 });
+const openWrtProbeAttempts = new Map<string, { windowStart: number; count: number }>();
+
+app.post('/api/org/:organizationId/network/devices/:deviceId/connection-test', async (req: Request, res: Response) => {
+  const now = Date.now();
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  for (const [key, entry] of openWrtProbeAttempts) {
+    if (now - entry.windowStart >= 15 * 60 * 1000) openWrtProbeAttempts.delete(key);
+  }
+  if (openWrtProbeAttempts.size > 10000) openWrtProbeAttempts.clear();
+  const attempt = openWrtProbeAttempts.get(clientKey);
+  if (attempt && now - attempt.windowStart < 15 * 60 * 1000 && attempt.count >= 3) {
+    res.setHeader('Retry-After', '900');
+    res.status(429).json({ error: 'Too many router connection tests. Please wait and try again.' });
+    return;
+  }
+  if (!attempt || now - attempt.windowStart >= 15 * 60 * 1000) {
+    openWrtProbeAttempts.set(clientKey, { windowStart: now, count: 1 });
+  } else {
+    attempt.count += 1;
+  }
+
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+  const config = {
+    supabaseUrl: process.env.SUPABASE_URL || '',
+    publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  };
+  try {
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    if (!access.capabilities.includes('network:manage')) {
+      res.status(403).json({ error: 'Network management permission is required.' });
+      return;
+    }
+    let keyring;
+    try { keyring = loadDeviceSecretKeyring(); } catch {
+      res.status(503).json({ error: 'The device credential vault is not configured.' });
+      return;
+    }
+    const allowedHosts = (process.env.OPENWRT_ALLOWED_HOSTS || '')
+      .split(',').map((host) => host.trim()).filter(Boolean);
+    if (allowedHosts.length === 0) {
+      res.status(503).json({ error: 'OpenWrt connection testing is not enabled for an approved host.' });
+      return;
+    }
+    const result = await testOrganizationOpenWrtConnection(
+      session, req.params.organizationId, req.params.deviceId, keyring, config, allowedHosts,
+    );
+    if (!result.ok) {
+      const status = result.reason === 'permission_denied' ? 403
+        : result.reason === 'invalid_input' ? 400
+        : result.reason === 'not_configured' || result.reason === 'host_not_allowed' ? 503
+        : result.reason === 'device_not_found' ? 404
+        : result.reason === 'device_not_ready' || result.reason === 'credential_unavailable' ? 409 : 502;
+      res.status(status).json({
+        error: status === 403 ? 'Network management permission is required.'
+          : status === 400 ? 'The device reference is invalid.'
+          : status === 503 ? 'OpenWrt connection testing is not enabled for this device.'
+          : status === 404 ? 'The device was not found in this organization.'
+          : status === 409 ? 'The device needs valid OpenWrt credentials before it can be tested.'
+          : 'The read-only router connection test failed.',
+      });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.json(result);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer authentication is not configured.' : 'The read-only router connection test failed.',
+    });
+  }
+});
+
 const deviceCredentialAttempts = new Map<string, { windowStart: number; count: number }>();
 
 app.post('/api/org/:organizationId/network/devices/:deviceId/credentials', async (req: Request, res: Response) => {
