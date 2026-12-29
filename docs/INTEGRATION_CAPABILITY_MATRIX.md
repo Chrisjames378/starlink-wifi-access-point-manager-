@@ -47,3 +47,12 @@ This is an inventory data model and display path, not a live discovery integrati
 Migration `20261229000500_skylink_client_traffic.sql` adds append-only, tenant-scoped client traffic snapshots. Each sample stores cumulative receive/transmit byte counters, the observation source, the router observation time and the server receipt time. A composite foreign key ensures the sample's organization, site and client all match. Browser roles can read only through RLS for owner, admin, operator and viewer memberships; billing-only members are excluded. Browser roles cannot insert, update or delete samples.
 
 Traffic values are cumulative counters, not precomputed throughput. A future ingestion/analytics layer must calculate deltas between consecutive samples, handle router counter resets and counter wrap safely, reject out-of-order observations where appropriate, and preserve the distinction between live and non-live data. No traffic samples are currently ingested, and this migration has not been applied.
+
+
+## Trusted OpenWrt client ingestion foundation
+
+The server-only module `src/server/client-ingestion.ts` accepts a configured OpenWrt adapter and server-created organization/site/device context. It accepts only connected observations labelled `live`, validates MAC/IP/timestamps/counters, deduplicates each MAC within a batch, caps batches at 500, and sends the normalized observations to a Supabase RPC using the service-role key. Simulated, cached, malformed and disconnected observations are not written.
+
+Migration `20261229000600_skylink_client_ingestion_rpc.sql` adds the transactional database function. It verifies that the access point belongs to the same organization and site, upserts the client inventory while preserving the earliest first-seen and latest last-seen timestamps, and stores cumulative RX/TX snapshots. A unique organization/client/observation-time key makes repeated samples idempotent. The function is executable only by Supabase `service_role`; browser roles cannot call it.
+
+**Not yet connected to a running router:** no public ingestion route, scheduler, credential resolver or physical OpenWrt device has been configured. The module is a tested server-side building block. Do not register credentials or apply migrations until the dedicated SkyLink Supabase project and protected router management network are confirmed.
