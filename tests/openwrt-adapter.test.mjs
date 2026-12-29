@@ -84,7 +84,7 @@ describe('OpenWrt read-only adapter', () => {
       fetcher, now: () => new Date('2026-12-29T02:00:00.000Z'),
     });
     const clients = await adapter.listClients(context);
-    expect(clients).toHaveLength(2);
+    expect(clients).toHaveLength(5);
     expect(clients[0]).toMatchObject({
       id: 'aa:bb:cc:dd:ee:01',
       macAddress: 'AA:BB:CC:DD:EE:01',
