@@ -35,7 +35,7 @@ export async function createOpenWrtDeviceRuntime(
   const resolver = createOpenWrtCredentialResolver(store);
   let resolution: OpenWrtCredentialResolution;
   try { resolution = await resolver(context); } catch { return { ok: false, reason: 'not_found' }; }
-  if (!resolution.ok) return resolution;
+  if (resolution.ok === false) return { ok: false, reason: resolution.reason };
   if (!isOpenWrtHostAllowed(resolution.config.baseUrl, allowedHosts)) return { ok: false, reason: 'host_not_allowed' };
   try {
     const adapter = createOpenWrtAdapter({ ...resolution.config, fetcher });
