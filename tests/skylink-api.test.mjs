@@ -216,7 +216,7 @@ describe('SkyLink browser API client', () => {
     let calls = 0;
     const invalid = createSkyLinkApi({ fetcher: async () => { calls += 1; return new Response('{}'); } });
     await expect(invalid.registerNetworkDevice(organizationId, 'valid-token', { siteId: 'bad', vendor: 'openwrt', displayName: 'Router' })).rejects.toMatchObject({ status: 400 });
-    await expect(invalid.registerNetworkDevice(organizationId, 'valid-token', { siteId: '22222222-2222-4222-8222-222222222222', vendor: 'openwrt', displayName: 'Router\\n' })).rejects.toMatchObject({ status: 400 });
+    await expect(invalid.registerNetworkDevice(organizationId, 'valid-token', { siteId: '22222222-2222-4222-8222-222222222222', vendor: 'openwrt', displayName: 'Router\n' })).rejects.toMatchObject({ status: 400 });
     expect(calls).toBe(0);
     const denied = createSkyLinkApi({ fetcher: async () => new Response('{}', { status: 403 }) });
     await expect(denied.registerNetworkDevice(organizationId, 'valid-token', { siteId: '22222222-2222-4222-8222-222222222222', vendor: 'openwrt', displayName: 'Router' })).rejects.toMatchObject({ status: 403, message: 'Your organization role cannot register network devices.' });
