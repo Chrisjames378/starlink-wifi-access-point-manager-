@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
 import { revolutRouter } from './src/server/revolut.js';
 import { requireAdmin } from './src/server/admin-auth.js';
-import { readBearerToken, resolveCustomerSession } from './src/server/customer-auth.js';
+import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword } from './src/server/customer-auth.js';
 import { getOrganizationAccess } from './src/server/org-permissions.js';
 import { listOrganizationDevices } from './src/server/org-network.js';
 import { listOrganizationSites } from './src/server/org-sites.js';
@@ -23,6 +23,51 @@ const isProd = process.env.NODE_ENV === 'production';
 app.disable('x-powered-by');
 app.use(express.json({ limit: '48kb', verify: (req, _res, buf) => { (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf); } }));
 app.use('/api/revolut', revolutRouter);
+
+
+const customerSignInAttempts = new Map<string, { windowStart: number; count: number }>();
+
+app.post('/api/auth/sign-in', async (req: Request, res: Response) => {
+  const now = Date.now();
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  for (const [key, entry] of customerSignInAttempts) {
+    if (now - entry.windowStart >= 15 * 60 * 1000) customerSignInAttempts.delete(key);
+  }
+  if (customerSignInAttempts.size > 10000) customerSignInAttempts.clear();
+  const attempt = customerSignInAttempts.get(clientKey);
+  if (attempt && now - attempt.windowStart < 15 * 60 * 1000 && attempt.count >= 8) {
+    res.setHeader('Retry-After', '900');
+    res.status(429).json({ error: 'Too many sign-in attempts. Please wait and try again.' });
+    return;
+  }
+  if (!attempt || now - attempt.windowStart >= 15 * 60 * 1000) {
+    customerSignInAttempts.set(clientKey, { windowStart: now, count: 1 });
+  } else {
+    attempt.count += 1;
+  }
+
+  const email = typeof req.body?.email === 'string' ? req.body.email : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  try {
+    const session = await signInCustomerWithPassword(email, password, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.json(session);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    if (reason === 'customer_auth_invalid_credentials' || reason === 'customer_auth_invalid_input') {
+      res.status(401).json({ error: 'Email or password is incorrect.' });
+      return;
+    }
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer authentication is not configured.' : 'Sign-in service is temporarily unavailable.',
+    });
+  }
+});
 
 app.get('/api/auth/session', async (req: Request, res: Response) => {
   const accessToken = readBearerToken(req.get('authorization'));
