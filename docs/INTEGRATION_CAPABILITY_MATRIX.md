@@ -89,3 +89,10 @@ The diagnostics engine also correlates stale observations across an access point
 Client traffic summaries now include up to 24 UTC-hour buckets derived from valid adjacent live cumulative-counter observations. Each bucket reports received bytes, sent bytes and the number of completed counter intervals; counter-reset intervals and non-live observations are excluded. The customer workspace displays the latest six populated buckets per client. Empty hours are omitted rather than shown as zero usage.
 
 This is historical observed traffic, not a forecast or a continuous throughput graph. The first counter sample in the requested query window has no preceding baseline in that response, so its traffic delta is not counted. A bucket is only as complete as the stored observations and may represent partial-hour coverage. No physical router has yet been verified in this environment, so the feature remains empty until trusted live observations are ingested.
+
+
+## Server-side device credential resolution
+
+`src/server/device-credentials.ts` now defines a fail-closed resolver contract for OpenWrt credentials. It accepts only a persisted reference and trusted server-created organization/device scope, rejects cross-tenant or cross-device secret substitution, validates HTTPS origins and credential bounds, and returns non-sensitive failure codes. Unit tests cover missing/malformed references, unknown secrets, tenant mismatch, invalid endpoints and secret-store failures.
+
+**Important limitation:** this is a resolver interface with an injected secret-store contract, not a deployed vault. No secret-manager backend, onboarding API, credential persistence or physical router is connected. The adapter registry remains empty. Do not claim router integration is live until those pieces and hardware-in-the-loop tests are completed.
