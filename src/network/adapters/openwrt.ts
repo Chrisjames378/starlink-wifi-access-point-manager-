@@ -41,6 +41,35 @@ function readCounter(value: unknown): number | undefined {
   return undefined;
 }
 
+function validIpv4(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 45) return undefined;
+  const parts = value.split('.');
+  if (parts.length !== 4 || parts.some((part) => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) return undefined;
+  return parts.map(Number).join('.');
+}
+
+function readLeaseIndex(payload: Record<string, unknown>): Map<string, { hostname?: string; ipAddress?: string }> {
+  const result = new Map<string, { hostname?: string; ipAddress?: string }>();
+  const leases = payload.leases;
+  if (!Array.isArray(leases)) return result;
+  for (const raw of leases.slice(0, 2048)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const lease = raw as Record<string, unknown>;
+    const mac = typeof lease.macaddr === 'string' ? lease.macaddr.trim().toUpperCase() : '';
+    if (!validateMacAddress(mac)) continue;
+    const hostname = typeof lease.hostname === 'string' && lease.hostname.trim()
+      ? lease.hostname.trim().slice(0, 100) : undefined;
+    const ipAddress = validIpv4(lease.ipaddr);
+    const key = mac.toLowerCase();
+    const previous = result.get(key);
+    result.set(key, {
+      ...(hostname || previous?.hostname ? { hostname: hostname ?? previous?.hostname } : {}),
+      ...(ipAddress || previous?.ipAddress ? { ipAddress: ipAddress ?? previous?.ipAddress } : {}),
+    });
+  }
+  return result;
+}
+
 function readClientBytes(client: Record<string, unknown>, direction: 'rx' | 'tx'): number | undefined {
   const direct = readCounter(client[direction]);
   if (direct !== undefined) return direct;
@@ -139,6 +168,15 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
       if (interfaces.length >= MAX_WIRELESS_INTERFACES) break;
     }
 
+    const leases = new Map<string, { hostname?: string; ipAddress?: string }>();
+    try {
+      const leasePayload = await rpc(session, 'dhcp', 'ipv4leases', {}, context.timeoutMs, context.signal);
+      for (const [mac, lease] of readLeaseIndex(leasePayload)) leases.set(mac, lease);
+    } catch (error) {
+      if (context.signal?.aborted) throw error;
+      // DHCP lease access is optional; wireless association remains independently useful.
+    }
+
     const found = new Map<string, NetworkClient>();
     for (const ifname of interfaces) {
       let response: Record<string, unknown>;
@@ -157,9 +195,12 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
         const key = macAddress.toLowerCase();
         const rxBytes = readClientBytes(detail, 'rx');
         const txBytes = readClientBytes(detail, 'tx');
+        const lease = leases.get(key);
         found.set(key, {
           id: key,
           macAddress,
+          ...(lease?.hostname ? { hostname: lease.hostname } : {}),
+          ...(lease?.ipAddress ? { ipAddress: lease.ipAddress } : {}),
           connected: true,
           ...(rxBytes === undefined ? {} : { rxBytes }),
           ...(txBytes === undefined ? {} : { txBytes }),
