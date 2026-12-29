@@ -89,3 +89,71 @@ export function readBearerToken(header: string | undefined): string | null {
   if (parts.length !== 2 || parts[0].toLowerCase() !== 'bearer' || !parts[1] || parts[1].trim() !== parts[1]) return null;
   return parts[1];
 }
+
+
+export interface CustomerPasswordSession {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  tokenType: 'bearer';
+  user: { id: string; email: string | null };
+}
+
+export async function signInCustomerWithPassword(
+  email: string,
+  password: string,
+  config: Pick<CustomerAuthConfig, 'supabaseUrl' | 'publishableKey'>,
+  fetcher: typeof fetch = fetch,
+): Promise<CustomerPasswordSession> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail) ||
+      normalizedEmail.length > 254 || password.length < 8 || password.length > 1024) {
+    throw new Error('customer_auth_invalid_input');
+  }
+  if (!config.supabaseUrl || !config.publishableKey) throw new Error('customer_auth_not_configured');
+
+  let baseUrl: string;
+  try {
+    const parsed = new URL(config.supabaseUrl);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') throw new Error('invalid_supabase_url');
+    baseUrl = parsed.toString().replace(/\\/$/, '');
+  } catch {
+    throw new Error('invalid_supabase_url');
+  }
+
+  let response: Response;
+  try {
+    response = await fetcher(`${baseUrl}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: config.publishableKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ email: normalizedEmail, password }),
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw new Error('customer_auth_provider_unavailable');
+  }
+  if (response.status === 400 || response.status === 401) throw new Error('customer_auth_invalid_credentials');
+  if (!response.ok) throw new Error('customer_auth_provider_unavailable');
+
+  let payload: unknown;
+  try { payload = await response.json(); } catch { throw new Error('customer_auth_invalid_provider_response'); }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('customer_auth_invalid_provider_response');
+  const data = payload as Record<string, unknown>;
+  const user = data.user;
+  if (typeof data.access_token !== 'string' || data.access_token.length < 20 || data.access_token.length > 8192 ||
+      typeof data.refresh_token !== 'string' || data.refresh_token.length < 10 || data.refresh_token.length > 8192 ||
+      typeof data.expires_in !== 'number' || !Number.isFinite(data.expires_in) || data.expires_in <= 0 ||
+      data.token_type !== 'bearer' || !user || typeof user !== 'object' || Array.isArray(user) ||
+      typeof (user as Record<string, unknown>).id !== 'string' ||
+      !UUID_PATTERN.test((user as Record<string, unknown>).id as string)) {
+    throw new Error('customer_auth_invalid_provider_response');
+  }
+  const userData = user as Record<string, unknown>;
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresIn: Math.min(Math.floor(data.expires_in), 86400),
+    tokenType: 'bearer',
+    user: { id: userData.id as string, email: typeof userData.email === 'string' ? userData.email.slice(0, 254) : null },
+  };
+}
