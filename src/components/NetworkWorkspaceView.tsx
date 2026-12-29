@@ -33,6 +33,11 @@ export function NetworkWorkspaceView() {
   const [error, setError] = useState('');
   const [recoveryMessage, setRecoveryMessage] = useState('');
   const [showMacAddresses, setShowMacAddresses] = useState(false);
+  const [registrationSiteId, setRegistrationSiteId] = useState('');
+  const [registrationVendor, setRegistrationVendor] = useState('openwrt');
+  const [registrationName, setRegistrationName] = useState('');
+  const [registrationModel, setRegistrationModel] = useState('');
+  const [registrationMessage, setRegistrationMessage] = useState('');
 
   async function requestRecovery() {
     setBusy(true); setError(''); setRecoveryMessage('');
@@ -110,6 +115,17 @@ export function NetworkWorkspaceView() {
     } finally { setBusy(false); }
   }
 
+  async function registerDevice() {
+    if (!session || !organizationId || !registrationSiteId || !access?.capabilities.includes('network:manage')) return;
+    setBusy(true); setError(''); setRegistrationMessage('');
+    try {
+      const result = await api.registerNetworkDevice(organizationId, token, { siteId: registrationSiteId, vendor: registrationVendor, displayName: registrationName, model: registrationModel || undefined });
+      setRegistrationName(''); setRegistrationModel('');
+      setRegistrationMessage(result.created ? 'Device registered in read-only mode. It is not connected to the router yet.' : 'This registration was already completed.');
+      await loadNetwork();
+    } catch (cause) { setError(cause instanceof SkyLinkApiError ? cause.message : 'Device registration could not be completed.'); }
+    finally { setBusy(false); }
+  }
   async function disconnect() {
     const activeToken = token;
     setToken(''); setRefreshToken(''); setExpiresAt(0); setEmail(''); setPassword('');
@@ -207,6 +223,18 @@ export function NetworkWorkspaceView() {
       </section>}
       {!overview.devices.length && <p className="text-sm text-slate-500">No devices registered yet. No live router connection is implied.</p>}
     </div>}
+    {overview && access?.capabilities.includes('network:manage') && <section className="rounded-xl border border-sky-500/30 bg-white p-4 dark:bg-[#0D131F]">
+      <div className="flex items-center gap-2"><Server className="h-4 w-4 text-sky-500"/><h3 className="font-semibold">Register a network device</h3></div>
+      <p className="mt-1 text-xs text-slate-500">Add a device to your organization inventory. Registration is read-only and does not connect to or change router settings.</p>
+      {overview.sites.length ? <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-medium">Site<select value={registrationSiteId || overview.sites[0].id} onChange={e => setRegistrationSiteId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">{overview.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
+        <label className="text-xs font-medium">Device vendor<select value={registrationVendor} onChange={e => setRegistrationVendor(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"><option value="openwrt">OpenWrt</option><option value="starlink">Starlink</option><option value="mikrotik">MikroTik</option><option value="unifi">UniFi</option><option value="omada">TP-Link Omada</option><option value="cisco">Cisco</option><option value="aruba">Aruba</option><option value="ruckus">Ruckus</option><option value="cambium">Cambium</option><option value="grandstream">Grandstream</option><option value="glinet">GL.iNet</option><option value="pfsense">pfSense</option><option value="opnsense">OPNsense</option><option value="other">Other</option></select></label>
+        <label className="text-xs font-medium">Device name<input value={registrationName} onChange={e => setRegistrationName(e.target.value)} maxLength={120} placeholder="e.g. Main office access point" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"/></label>
+        <label className="text-xs font-medium">Model (optional)<input value={registrationModel} onChange={e => setRegistrationModel(e.target.value)} maxLength={120} placeholder="e.g. GL-MT6000" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"/></label>
+      </div> : <p className="mt-3 text-sm text-amber-600">Create a site before registering a device.</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" disabled={busy || !overview.sites.length || !registrationName.trim() || registrationName.length > 120 || registrationModel.length > 120} onClick={registerDevice} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Registering…' : 'Register read-only device'}</button><span className="text-xs text-slate-500">New devices start unconfigured with no control capabilities.</span></div>
+      {registrationMessage && <p role="status" className="mt-3 text-sm text-emerald-600">{registrationMessage}</p>}
+    </section>}
     {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h3 className="font-semibold">Network health alerts</h3><p className="text-xs text-slate-500">Derived from stored device status and last-seen observations · read only</p></div>
