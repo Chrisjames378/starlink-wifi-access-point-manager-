@@ -129,7 +129,7 @@ export function NetworkWorkspaceView() {
   async function disconnect() {
     const activeToken = token;
     setToken(''); setRefreshToken(''); setExpiresAt(0); setEmail(''); setPassword('');
-    setSession(null); setOrganizationId(''); setOverview(null); setTraffic([]); setAccess(null); setError(''); setShowMacAddresses(false);
+    setSession(null); setOrganizationId(''); setOverview(null); setTraffic([]); setAccess(null); setError(''); setShowMacAddresses(false); setRegistrationSiteId(''); setRegistrationMessage('');
     if (activeToken) {
       try { await api.signOutCustomer(activeToken); }
       catch { setError('Disconnected locally, but the server could not confirm session revocation.'); }
@@ -163,7 +163,7 @@ export function NetworkWorkspaceView() {
       </div>
       {session && session.memberships.length > 0 && <div className="mt-4">
         <label className="block text-xs font-medium">Organization</label>
-        <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setAccess(null);setOverview(null);setTraffic([]);}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
+        <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setAccess(null);setOverview(null);setTraffic([]);setRegistrationSiteId('');setRegistrationMessage('');}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
           {session.memberships.map(m => <option key={m.organizationId} value={m.organizationId}>{m.organizationId} · {m.role}</option>)}
         </select>
         {access && <p className="mt-2 text-xs text-slate-500">Verified role: {access.role} · {access.capabilities.length} capabilities</p>}
