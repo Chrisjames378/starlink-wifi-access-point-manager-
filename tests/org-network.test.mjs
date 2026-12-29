@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { listOrganizationDevices } from '../src/server/org-network.js';
+import { classifyTelemetryFreshness, listOrganizationDevices } from '../src/server/org-network.js';
 
 const organizationId = '3f1c9a42-51a0-4a70-9d62-2c6b48e0e8b2';
 const userId = '2f1c9a42-51a0-4a70-9d62-2c6b48e0e8b1';
@@ -40,7 +40,7 @@ describe('tenant-scoped network device reads', () => {
       id: deviceId, siteId, vendor: 'openwrt', model: 'Test Router',
       displayName: 'Main router', managementMode: 'read_only',
       connectionState: 'online', capabilities: ['clients:read'],
-      lastSeenAt: '2026-12-29T00:00:00Z', updatedAt: '2026-12-29T00:01:00Z',
+      lastSeenAt: '2026-12-29T00:00:00Z', telemetryFreshness: 'stale', updatedAt: '2026-12-29T00:01:00Z',
     }]);
     expect(requestedUrl).toContain('organization_id=eq.');
     expect(requestedUrl).toContain('limit=100');
