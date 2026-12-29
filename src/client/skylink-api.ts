@@ -104,13 +104,13 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
   }
 
   return {
-    getCustomerSession(accessToken: string): Promise<SkyLinkCustomerSession> {
+    async getCustomerSession(accessToken: string): Promise<SkyLinkCustomerSession> {
       return request('/api/auth/session', accessToken);
     },
-    getOrganizationAccess(organizationId: string, accessToken: string): Promise<SkyLinkOrganizationAccess> {
+    async getOrganizationAccess(organizationId: string, accessToken: string): Promise<SkyLinkOrganizationAccess> {
       return request(`/api/org/${requireOrganizationId(organizationId)}/access`, accessToken);
     },
-    getNetworkOverview(organizationId: string, accessToken: string): Promise<SkyLinkNetworkOverview> {
+    async getNetworkOverview(organizationId: string, accessToken: string): Promise<SkyLinkNetworkOverview> {
       return request(`/api/org/${requireOrganizationId(organizationId)}/network/overview`, accessToken);
     },
   };
