@@ -5,13 +5,13 @@ const device='22222222-2222-4222-8222-222222222222';
 const user='33333333-3333-4333-8333-333333333333';
 const site='44444444-4444-4444-8444-444444444444';
 const ref='55555555-5555-4555-8555-555555555555';
-const session={user:{id:user,email:'owner@example.com'},memberships:[{organizationId:org,role:'owner' as const}]};
+const session={user:{id:user,email:'owner@example.com'},memberships:[{organizationId:org,role:'owner'}]};
 const keyring={activeVersion:'v1',keys:{v1:Buffer.alloc(32,7)}};
 const config={supabaseUrl:'https://project.supabase.co',serviceRoleKey:'service-role-secret'};
 const encrypted=(await import('../src/server/device-secret-crypto.ts')).encryptDeviceSecret(
  {baseUrl:'https://router.example/',username:'admin',password:'router-secret'},
  {organizationId:org,deviceId:device,credentialRef:ref,vendor:'openwrt'},keyring);
-function response(body:any,status=200){return Response.json(body,{status});}
+function response(body,status=200){return Response.json(body,{status});}
 function routerFetch(){
  return async (input:any,init:any)=>{
   const url=String(input);
@@ -44,10 +44,10 @@ describe('read-only OpenWrt connection test',()=>{
   }
  });
  test('denies viewers and refuses devices without read-only OpenWrt credentials',async()=>{
-  const viewer={...session,memberships:[{organizationId:org,role:'viewer' as const}]};
+  const viewer={...session,memberships:[{organizationId:org,role:'viewer'}]};
   expect(await testOrganizationOpenWrtConnection(viewer,org,device,keyring,config,['router.example'],routerFetch()))
    .toEqual({ok:false,reason:'permission_denied'});
-  const noRef=async(url:any,init:any)=>{
+  const noRef=async(url,init)=>{
    if(String(url).includes('skylink_network_devices')) return response([{id:device,site_id:site,vendor:'openwrt',management_mode:'read_only',credential_ref:null}]);
    throw new Error('must not call');
   };
