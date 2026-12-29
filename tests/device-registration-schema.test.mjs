@@ -15,6 +15,22 @@ describe('device registration RPC security', () => {
     expect(sql).toMatch(/s\.organization_id = p_organization_id and s\.id = p_site_id/i);
     expect(sql).toMatch(/management_mode, connection_state, capabilities[\s\S]*'read_only', 'unconfigured', '\[\]'::jsonb/i);
   });
+  test('has a valid fingerprint constraint, grants only the service role and contains one function definition', () => {
+    expect(sql).toMatch(/request_fingerprint text not null check \\(request_fingerprint ~ '\\^\\[0-9a-f\\]\\{64\\}\\
+    expect(sql).toMatch(/primary key \(organization_id, request_id\)/i);
+    expect(sql).toMatch(/request_fingerprint text not null/i);
+    expect(sql).toMatch(/pg_advisory_xact_lock/i);
+    expect(sql).toMatch(/registration_idempotency_key_reused/i);
+    expect(sql).toMatch(/v_existing_fingerprint <> v_request_fingerprint/i);
+    expect(sql).toMatch(/insert into public\.skylink_device_registration_requests/i);
+    expect(sql).toMatch(/insert into public\.skylink_audit_log/i);
+    expect(sql).toMatch(/network_device\.register/i);
+  });
+});\\)/i);
+    expect(sql).toMatch(/grant all on public\\.skylink_device_registration_requests to service_role/i);
+    expect(sql.match(/create or replace function public\\.skylink_register_network_device/gi)).toHaveLength(1);
+    expect(sql).not.toMatch(/\),\\s*created_at timestamptz/);
+  });
   test('writes an idempotency record and audit event atomically', () => {
     expect(sql).toMatch(/primary key \(organization_id, request_id\)/i);
     expect(sql).toMatch(/request_fingerprint text not null/i);
