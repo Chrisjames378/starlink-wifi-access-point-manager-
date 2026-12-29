@@ -40,3 +40,10 @@ Do not connect live routers or enable configuration changes as part of this foun
 The customer workspace now reads a tenant-scoped client inventory from `skylink_network_clients`. Records can associate a client MAC address with a site and optional access-point device, plus bounded hostname, IPv4 address, vendor hint, observation source and first/last-seen timestamps. The API is read-only, capped at 200 rows, validates identifiers and address formats, and never accepts browser-side writes.
 
 This is an inventory data model and display path, not a live discovery integration. The table remains empty until a trusted server-side ingestion path receives observations from supported network hardware. Do not manually mark records as live or infer connection status from a stored client row.
+
+
+## Historical client traffic model
+
+Migration `20261229000500_skylink_client_traffic.sql` adds append-only, tenant-scoped client traffic snapshots. Each sample stores cumulative receive/transmit byte counters, the observation source, the router observation time and the server receipt time. A composite foreign key ensures the sample's organization, site and client all match. Browser roles can read only through membership-scoped RLS and cannot insert, update or delete samples.
+
+Traffic values are cumulative counters, not precomputed throughput. A future ingestion/analytics layer must calculate deltas between consecutive samples, handle router counter resets and counter wrap safely, reject out-of-order observations where appropriate, and preserve the distinction between live and non-live data. No traffic samples are currently ingested, and this migration has not been applied.
