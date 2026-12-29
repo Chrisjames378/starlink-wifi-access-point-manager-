@@ -142,6 +142,7 @@ export function NetworkWorkspaceView() {
         baseUrl: routerBaseUrl, username: routerUsername, password: routerPassword,
       });
       setRouterPassword('');
+      setConnectionResults(previous => { const next = { ...previous }; delete next[credentialDeviceId]; return next; });
       setCredentialMessage(result.rotated ? 'Router credentials were securely rotated. Connection state remains unverified.' : 'Router credentials were encrypted and stored. The router has not been contacted yet.');
     } catch (cause) {
       setError(cause instanceof SkyLinkApiError ? cause.message : 'Router credentials could not be saved.');
