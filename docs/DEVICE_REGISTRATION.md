@@ -15,3 +15,8 @@ The migration `20261229000700_skylink_device_registration.sql` is committed but 
 ## Customer workspace
 
 The authenticated customer workspace now exposes a registration form only when the verified organization access response includes `network:manage`. The form uses the organization's loaded site list and supported vendor allowlist, validates bounded device name/model values in the browser API client, and submits through the bearer-authenticated registration route with a fresh idempotency UUID. After success, it reloads the organization overview. New records remain `read_only` and `unconfigured`; the UI explicitly states that registration does not connect to or modify a router. Switching organizations clears the selected site and prior registration status.
+
+
+### Migration integrity follow-up
+
+The registration migration now has a single canonical RPC definition, a SHA-256 fingerprint constraint, explicit service-role table privileges, tenant-scoped idempotency locking and the original audit write in the same transaction. Static schema tests guard the DDL shape and RPC security. CI validates TypeScript, automated tests and the dashboard build; the migration has not been executed against a live database.
