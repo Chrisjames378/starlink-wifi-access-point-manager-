@@ -20,6 +20,7 @@ describe('SkyLink client traffic history schema', () => {
   test('limits browser access to tenant-scoped reads', () => {
     expect(schema).toContain('alter table public.skylink_client_traffic_samples enable row level security;');
     expect(schema).toContain('on public.skylink_client_traffic_samples for select to authenticated');
+    expect(schema).toContain("m.role in ('owner','admin','operator','viewer')");
     expect(schema).toContain('revoke insert, update, delete on public.skylink_client_traffic_samples from anon, authenticated;');
   });
 });
