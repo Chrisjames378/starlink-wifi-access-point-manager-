@@ -50,10 +50,10 @@ describe('OpenWrt read-only adapter', () => {
     expect(() => createOpenWrtAdapter({ baseUrl: 'http://192.168.1.1', username: 'admin', password: 'secret' })).toThrow();
     expect(() => createOpenWrtAdapter({ baseUrl: 'https://router.example', username: '', password: 'secret' })).toThrow();
     expect(() => createOpenWrtAdapter({ baseUrl: 'https://user:pass@router.example', username: 'admin', password: 'secret' })).toThrow();
-    expect(() => createOpenWrtAdapter({ baseUrl: 'https://router.example', username: 'admin\\n', password: 'secret' })).toThrow();
+    expect(() => createOpenWrtAdapter({ baseUrl: 'https://router.example', username: 'admin\n', password: 'secret' })).toThrow();
     expect(() => createOpenWrtAdapter({ baseUrl: 'https://router.example', username: 'a'.repeat(129), password: 'secret' })).toThrow();
     expect(() => createOpenWrtAdapter({ baseUrl: 'https://router.example', username: 'admin', password: 'p'.repeat(257) })).toThrow();
-    expect(() => createOpenWrtAdapter({ baseUrl: 'https://router.example', username: 'admin', password: 'bad\\nsecret' })).toThrow();
+    expect(() => createOpenWrtAdapter({ baseUrl: 'https://router.example', username: 'admin', password: 'bad\nsecret' })).toThrow();
   });
 
   test('authenticates and reports live read-only health', async () => {
