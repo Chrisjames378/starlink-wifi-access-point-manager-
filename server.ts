@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
 import { revolutRouter } from './src/server/revolut.js';
 import { requireAdmin } from './src/server/admin-auth.js';
-import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession, requestCustomerPasswordRecovery } from './src/server/customer-auth.js';
+import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession, requestCustomerPasswordRecovery, updateCustomerPassword } from './src/server/customer-auth.js';
 import { getOrganizationAccess } from './src/server/org-permissions.js';
 import { listOrganizationDevices } from './src/server/org-network.js';
 import { listOrganizationSites } from './src/server/org-sites.js';
@@ -105,6 +105,34 @@ app.post('/api/auth/recover', async (req: Request, res: Response) => {
     }
     const status = reason === 'customer_auth_not_configured' ? 503 : 502;
     res.status(status).json({ error: status === 503 ? 'Customer recovery is not configured.' : 'Password recovery is temporarily unavailable.' });
+  }
+});
+
+app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  if (!accessToken) {
+    res.status(401).json({ error: 'The password-reset link is invalid or has expired. Request a new one.' });
+    return;
+  }
+  try {
+    await updateCustomerPassword(accessToken, newPassword, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.status(204).end();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    if (reason === 'customer_auth_invalid_password') {
+      res.status(400).json({ error: 'Choose a password with at least 8 characters.' });
+      return;
+    }
+    const status = reason === 'customer_auth_invalid_access_token' ? 401 :
+      reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({ error: status === 401 ? 'The password-reset link is invalid or has expired. Request a new one.' :
+      status === 503 ? 'Customer authentication is not configured.' : 'Password could not be updated. Please try again.' });
   }
 });
 
