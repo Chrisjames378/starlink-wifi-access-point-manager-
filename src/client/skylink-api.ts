@@ -189,6 +189,29 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
       };
     },
 
+    async requestPasswordRecovery(email: string): Promise<void> {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
+        throw new SkyLinkApiError('Enter a valid email address.', 400);
+      }
+      const response = await fetcher(`${baseUrl}/api/auth/recover`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail }),
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        const messages: Record<number, string> = {
+          400: 'Enter a valid email address.',
+          429: 'Too many recovery requests. Please wait before trying again.',
+          503: 'SkyLink customer recovery is not configured yet.',
+        };
+        throw new SkyLinkApiError(messages[response.status] ?? 'Password recovery is temporarily unavailable.', response.status);
+      }
+    },
+
     async refreshCustomerSession(refreshToken: string): Promise<SkyLinkSignInResult> {
       if (!isText(refreshToken) || refreshToken.length < 10 || refreshToken.length > 8192 || /\s/.test(refreshToken)) {
         throw new SkyLinkApiError('A valid refresh token is required.', 401);
