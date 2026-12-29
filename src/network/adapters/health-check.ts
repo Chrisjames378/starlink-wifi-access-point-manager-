@@ -22,8 +22,14 @@ export async function checkAdapterHealth(
     : controller.signal;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
+  let abortListener: (() => void) | undefined;
 
   try {
+    const aborted = new Promise<never>((_, reject) => {
+      abortListener = () => reject(signal.reason ?? new Error('adapter_health_aborted'));
+      if (signal.aborted) abortListener();
+      else signal.addEventListener('abort', abortListener, { once: true });
+    });
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         timedOut = true;
@@ -34,6 +40,7 @@ export async function checkAdapterHealth(
     const result = await Promise.race([
       adapter.health({ ...context, signal }),
       timeout,
+      aborted,
     ]);
     if (!result || !STATES.has(result.state) || !SOURCES.has(result.source)
       || typeof result.checkedAt !== 'string' || !Number.isFinite(Date.parse(result.checkedAt))
@@ -56,10 +63,11 @@ export async function checkAdapterHealth(
     return {
       state: 'error',
       checkedAt: now().toISOString(),
-      message: timedOut ? 'Adapter health check timed out.' : 'Adapter health check failed.',
+      message: timedOut ? 'Adapter health check timed out.' : 'Adapter health check cancelled or failed.',
       source: 'simulated',
     };
   } finally {
     if (timer) clearTimeout(timer);
+    if (abortListener) signal.removeEventListener('abort', abortListener);
   }
 }
