@@ -19,6 +19,7 @@ describe('tenant-scoped OpenWrt runtime factory', () => {
     expect(isOpenWrtHostAllowed('http://router.example/', ['router.example'])).toBe(false);
     expect(isOpenWrtHostAllowed('https://127.0.0.1/', ['127.0.0.1'])).toBe(false);
     expect(isOpenWrtHostAllowed('https://router.local/', ['router.local'])).toBe(false);
+    expect(isOpenWrtHostAllowed('https://router.example:8443/', ['router.example'])).toBe(false);
     expect(isOpenWrtHostAllowed('https://router.example/path', ['router.example'])).toBe(false);
   });
   test('resolves scoped credentials without making a router request', async () => {
