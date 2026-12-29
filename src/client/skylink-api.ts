@@ -189,6 +189,55 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
       };
     },
 
+    async refreshCustomerSession(refreshToken: string): Promise<SkyLinkSignInResult> {
+      if (!isText(refreshToken) || refreshToken.length < 10 || refreshToken.length > 8192 || /\\s/.test(refreshToken)) {
+        throw new SkyLinkApiError('A valid refresh token is required.', 401);
+      }
+      const response = await fetcher(`${baseUrl}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        const messages: Record<number, string> = {
+          401: 'Your session has expired. Please sign in again.',
+          503: 'SkyLink customer services are not configured yet.',
+        };
+        throw new SkyLinkApiError(messages[response.status] ?? 'SkyLink could not refresh your session.', response.status);
+      }
+      let payload: unknown;
+      try { payload = await response.json(); } catch { throw invalidResponse(); }
+      if (!isRecord(payload) || !isText(payload.accessToken) || payload.accessToken.length > 8192 ||
+          !isText(payload.refreshToken) || payload.refreshToken.length > 8192 ||
+          typeof payload.expiresIn !== 'number' || !Number.isFinite(payload.expiresIn) ||
+          payload.tokenType !== 'bearer' || !isRecord(payload.user) ||
+          !UUID_PATTERN.test(String(payload.user.id ?? '')) || !isNullableText(payload.user.email)) throw invalidResponse();
+      return {
+        accessToken: payload.accessToken,
+        refreshToken: payload.refreshToken,
+        expiresIn: payload.expiresIn,
+        tokenType: 'bearer',
+        user: { id: payload.user.id as string, email: payload.user.email as string | null },
+      };
+    },
+
+    async signOutCustomer(accessToken: string): Promise<void> {
+      const token = requireToken(accessToken);
+      const response = await fetcher(`${baseUrl}/api/auth/sign-out`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok && response.status !== 401) {
+        throw new SkyLinkApiError(response.status === 503 ? 'SkyLink customer services are not configured yet.' : 'SkyLink could not revoke this session.', response.status);
+      }
+    },
+
     async getCustomerSession(accessToken: string): Promise<SkyLinkCustomerSession> {
       return parseSession(await request<unknown>('/api/auth/session', accessToken));
     },
