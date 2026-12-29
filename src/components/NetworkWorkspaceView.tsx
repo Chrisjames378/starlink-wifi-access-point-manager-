@@ -98,6 +98,7 @@ export function NetworkWorkspaceView() {
 
   const onlineDevices = overview?.devices.filter(device => device.connectionState === 'online').length ?? 0;
   const attentionDevices = overview?.devices.filter(device => ['offline', 'degraded', 'error'].includes(device.connectionState)).length ?? 0;
+  const staleTelemetryDevices = overview?.devices.filter(device => device.telemetryFreshness === 'stale').length ?? 0;
 
   return <section className="space-y-5">
     <header>
@@ -134,7 +135,7 @@ export function NetworkWorkspaceView() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><div className="flex items-center gap-2 text-xs text-slate-500"><Server className="h-4 w-4"/> Sites</div><p className="mt-2 text-2xl font-semibold">{overview.sites.length}</p></div>
       <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><div className="flex items-center gap-2 text-xs text-slate-500"><Activity className="h-4 w-4"/> Registered devices</div><p className="mt-2 text-2xl font-semibold">{overview.devices.length}</p></div>
     </div>}
-    {overview && <div className="grid gap-4 sm:grid-cols-2">
+    {overview && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
         <p className="text-xs text-slate-500">Registered devices online</p>
         <p className="mt-1 text-2xl font-semibold">{onlineDevices}</p>
@@ -142,6 +143,10 @@ export function NetworkWorkspaceView() {
       <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
         <p className="text-xs text-slate-500">Devices needing attention</p>
         <p className="mt-1 text-2xl font-semibold">{attentionDevices}</p>
+      </div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
+        <p className="text-xs text-slate-500">Stale telemetry (over 15 min)</p>
+        <p className="mt-1 text-2xl font-semibold">{staleTelemetryDevices}</p>
       </div>
     </div>}
     {overview && <div className="space-y-4">
