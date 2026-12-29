@@ -15,6 +15,12 @@ function fakeFetch() {
       return Response.json([[0, 'board', { hostname: 'lab-router', model: 'OpenWrt test device' }]]);
     }
     if (request[2] === 'info') return Response.json([[0, 'info', { uptime: 100 }]]);
+    if (request[1] === 'dhcp' && request[2] === 'ipv4leases') {
+      return Response.json([[0, 'leases', { leases: [
+        { macaddr: 'AA:BB:CC:DD:EE:01', ipaddr: '192.168.1.101', hostname: 'test-phone' },
+        { macaddr: 'not-a-mac', ipaddr: '999.1.1.1', hostname: 'invalid' },
+      ] }]]);
+    }
     if (request[1] === 'network.wireless' && request[2] === 'status') {
       return Response.json([[0, 'wireless', {
         radios: { radio0: { interfaces: [{ ifname: 'wlan0', up: true }, { ifname: 'wlan1', up: false }] } },
@@ -74,6 +80,8 @@ describe('OpenWrt read-only adapter', () => {
     expect(clients[0]).toMatchObject({
       id: 'aa:bb:cc:dd:ee:01',
       macAddress: 'AA:BB:CC:DD:EE:01',
+      hostname: 'test-phone',
+      ipAddress: '192.168.1.101',
       connected: true,
       rxBytes: 1234,
       txBytes: 5678,
