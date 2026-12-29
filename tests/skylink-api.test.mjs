@@ -224,3 +224,75 @@ describe('SkyLink browser API client', () => {
     await expect(conflict.registerNetworkDevice(organizationId, 'valid-token', { siteId: '22222222-2222-4222-8222-222222222222', vendor: 'openwrt', displayName: 'Router' })).rejects.toMatchObject({ status: 409 });
   });
 
+
+
+test('stores OpenWrt credentials through the encrypted server endpoint without cookies', async () => {
+  let request;
+  const api = createSkyLinkApi({
+    baseUrl: 'https://skylink.example',
+    fetcher: async (url, init) => {
+      request = { url: String(url), init };
+      return Response.json({
+        credentialRef: '55555555-5555-4555-8555-555555555555',
+        rotated: false,
+        connectionState: 'unconfigured',
+      }, { status: 201 });
+    },
+  });
+  const result = await api.saveOpenWrtCredentials(organizationId, '33333333-3333-4333-8333-333333333333', 'valid-token', {
+    baseUrl: 'https://router.example/', username: 'admin', password: 'private-router-password',
+  });
+  expect(request.url).toBe(`https://skylink.example/api/org/${organizationId}/network/devices/33333333-3333-4333-8333-333333333333/credentials`);
+  expect(request.init.method).toBe('POST');
+  expect(request.init.credentials).toBe('omit');
+  expect(request.init.cache).toBe('no-store');
+  expect(JSON.parse(request.init.body)).toEqual({ baseUrl: 'https://router.example', username: 'admin', password: 'private-router-password' });
+  expect(result.rotated).toBe(false);
+});
+
+test('rejects unsafe OpenWrt credential input before sending it', async () => {
+  let calls = 0;
+  const api = createSkyLinkApi({ fetcher: async () => { calls += 1; return Response.json({}); } });
+  const id = '33333333-3333-4333-8333-333333333333';
+  await expect(api.saveOpenWrtCredentials(organizationId, id, 'valid-token', {
+    baseUrl: 'http://router.example', username: 'admin', password: 'password123',
+  })).rejects.toMatchObject({ status: 400 });
+  await expect(api.saveOpenWrtCredentials(organizationId, id, 'valid-token', {
+    baseUrl: 'https://user:pass@router.example', username: 'admin', password: 'password123',
+  })).rejects.toMatchObject({ status: 400 });
+  expect(calls).toBe(0);
+});
+
+test('runs a read-only OpenWrt connection test and validates its live result', async () => {
+  let request;
+  const api = createSkyLinkApi({
+    baseUrl: 'https://skylink.example',
+    fetcher: async (url, init) => {
+      request = { url: String(url), init };
+      return Response.json({
+        ok: true, state: 'online', checkedAt: '2026-12-29T10:00:00.000Z', latencyMs: 25,
+        deviceName: 'Office router', model: 'OpenWrt test', connectedClientCount: 4,
+        clientsRead: true, source: 'live',
+      });
+    },
+  });
+  const result = await api.testNetworkDeviceConnection(organizationId, '33333333-3333-4333-8333-333333333333', 'valid-token');
+  expect(request.url).toBe(`https://skylink.example/api/org/${organizationId}/network/devices/33333333-3333-4333-8333-333333333333/connection-test`);
+  expect(request.init.method).toBe('POST');
+  expect(request.init.credentials).toBe('omit');
+  expect(request.init.cache).toBe('no-store');
+  expect(result.connectedClientCount).toBe(4);
+  expect(result.source).toBe('live');
+});
+
+test('maps unconfigured OpenWrt credentials and rejects simulated connection results', async () => {
+  const unconfigured = createSkyLinkApi({ fetcher: async () => new Response('{}', { status: 409 }) });
+  await expect(unconfigured.testNetworkDeviceConnection(organizationId, '33333333-3333-4333-8333-333333333333', 'valid-token'))
+    .rejects.toMatchObject({ status: 409, message: 'Save OpenWrt credentials before testing this device.' });
+  const simulated = createSkyLinkApi({ fetcher: async () => Response.json({
+    ok: true, state: 'online', checkedAt: '2026-12-29T10:00:00.000Z', latencyMs: 25,
+    deviceName: 'Office router', model: null, connectedClientCount: 4, clientsRead: true, source: 'simulated',
+  }) });
+  await expect(simulated.testNetworkDeviceConnection(organizationId, '33333333-3333-4333-8333-333333333333', 'valid-token'))
+    .rejects.toMatchObject({ status: 502 });
+});
