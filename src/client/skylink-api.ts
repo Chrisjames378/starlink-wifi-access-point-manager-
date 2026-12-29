@@ -359,8 +359,8 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
       const orgId = requireOrganizationId(organizationId);
       const token = requireToken(accessToken);
       if (!UUID_PATTERN.test(input.siteId) || !['starlink', 'openwrt', 'mikrotik', 'unifi', 'omada', 'cisco', 'aruba', 'ruckus', 'cambium', 'grandstream', 'glinet', 'pfsense', 'opnsense', 'other'].includes(input.vendor) ||
-          typeof input.displayName !== 'string' || !input.displayName.trim() || input.displayName.trim().length > 120 || /[\\u0000-\\u001f\\u007f]/.test(input.displayName) ||
-          (input.model !== undefined && (typeof input.model !== 'string' || input.model.trim().length > 120 || /[\\u0000-\\u001f\\u007f]/.test(input.model)))) {
+          typeof input.displayName !== 'string' || !input.displayName.trim() || input.displayName.trim().length > 120 || /[\u0000-\u001f\u007f]/.test(input.displayName) ||
+          (input.model !== undefined && (typeof input.model !== 'string' || input.model.trim().length > 120 || /[\u0000-\u001f\u007f]/.test(input.model)))) {
         throw new SkyLinkApiError('Enter a valid site, supported vendor and device name.', 400);
       }
       const idempotencyKey = crypto.randomUUID();
