@@ -755,7 +755,7 @@ app.post('/api/org/:organizationId/network/devices/:deviceId/connection-test', a
     const result = await testOrganizationOpenWrtConnection(
       session, req.params.organizationId, req.params.deviceId, keyring, config, allowedHosts,
     );
-    if (!result.ok) {
+    if (result.ok === false) {
       const status = result.reason === 'permission_denied' ? 403
         : result.reason === 'invalid_input' ? 400
         : result.reason === 'not_configured' || result.reason === 'host_not_allowed' ? 503
