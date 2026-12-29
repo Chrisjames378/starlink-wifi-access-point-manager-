@@ -44,6 +44,7 @@ export function NetworkWorkspaceView() {
     const timer = window.setTimeout(async () => {
       try {
         const next = await api.refreshCustomerSession(refreshToken);
+        if (session && next.user.id !== session.user.id) throw new Error('customer_session_identity_changed');
         setToken(next.accessToken);
         setRefreshToken(next.refreshToken);
         setExpiresAt(Date.now() + next.expiresIn * 1000);
@@ -54,7 +55,7 @@ export function NetworkWorkspaceView() {
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [token, refreshToken, expiresAt]);
+  }, [token, refreshToken, expiresAt, session]);
 
   async function loadNetwork() {
     if (!organizationId) return;
