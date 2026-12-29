@@ -49,6 +49,19 @@ export interface SkyLinkNetworkClient {
   updatedAt: string;
 }
 
+export interface SkyLinkClientTrafficSummary {
+  clientId: string;
+  samples: number;
+  latestObservedAt: string;
+  receivedBytes: number;
+  sentBytes: number;
+  receiveBytesPerSecond: number | null;
+  sendBytesPerSecond: number | null;
+  intervalSeconds: number | null;
+  counterResets: number;
+  source: 'live';
+}
+
 export interface SkyLinkNetworkOverview {
   organizationId: string;
   sites: SkyLinkNetworkSite[];
@@ -318,6 +331,23 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
     async getOrganizationAccess(organizationId: string, accessToken: string): Promise<SkyLinkOrganizationAccess> {
       return parseOrganizationAccess(await request<unknown>(`/api/org/${requireOrganizationId(organizationId)}/access`, accessToken));
     },
+    async getClientTraffic(organizationId: string, accessToken: string): Promise<SkyLinkClientTrafficSummary[]> {
+      const payload = await request<unknown>(`/api/org/${requireOrganizationId(organizationId)}/network/traffic`, accessToken);
+      if (!isRecord(payload) || payload.source !== 'supabase' || !Array.isArray(payload.traffic)) throw invalidResponse();
+      return payload.traffic.map(item => {
+        if (!isRecord(item) || !UUID_PATTERN.test(String(item.clientId ?? '')) ||
+          !Number.isSafeInteger(item.samples) || (item.samples as number) < 1 ||
+          !isText(item.latestObservedAt) || !Number.isFinite(Date.parse(item.latestObservedAt)) ||
+          !Number.isSafeInteger(item.receivedBytes) || (item.receivedBytes as number) < 0 ||
+          !Number.isSafeInteger(item.sentBytes) || (item.sentBytes as number) < 0 ||
+          !(item.receiveBytesPerSecond === null || (typeof item.receiveBytesPerSecond === 'number' && Number.isFinite(item.receiveBytesPerSecond) && item.receiveBytesPerSecond >= 0)) ||
+          !(item.sendBytesPerSecond === null || (typeof item.sendBytesPerSecond === 'number' && Number.isFinite(item.sendBytesPerSecond) && item.sendBytesPerSecond >= 0)) ||
+          !(item.intervalSeconds === null || (typeof item.intervalSeconds === 'number' && Number.isFinite(item.intervalSeconds) && item.intervalSeconds > 0)) ||
+          !Number.isSafeInteger(item.counterResets) || (item.counterResets as number) < 0 || item.source !== 'live') throw invalidResponse();
+        return item as unknown as SkyLinkClientTrafficSummary;
+      });
+    },
+
     async getNetworkOverview(organizationId: string, accessToken: string): Promise<SkyLinkNetworkOverview> {
       return parseNetworkOverview(await request<unknown>(`/api/org/${requireOrganizationId(organizationId)}/network/overview`, accessToken));
     },
