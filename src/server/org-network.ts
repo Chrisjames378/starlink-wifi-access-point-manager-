@@ -11,12 +11,21 @@ export interface OrganizationDevice {
   connectionState: 'unconfigured' | 'online' | 'offline' | 'degraded' | 'error';
   capabilities: string[];
   lastSeenAt: string | null;
+  telemetryFreshness: 'recent' | 'stale' | 'unknown';
   updatedAt: string;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MANAGEMENT_MODES = new Set(['read_only', 'approved_control', 'disabled']);
 const CONNECTION_STATES = new Set(['unconfigured', 'online', 'offline', 'degraded', 'error']);
+const RECENT_TELEMETRY_WINDOW_MS = 15 * 60 * 1000;
+
+export function classifyTelemetryFreshness(lastSeenAt: string | null, nowMs = Date.now()): 'recent' | 'stale' | 'unknown' {
+  if (!lastSeenAt) return 'unknown';
+  const timestamp = Date.parse(lastSeenAt);
+  if (!Number.isFinite(timestamp) || timestamp > nowMs + 60_000) return 'unknown';
+  return nowMs - timestamp <= RECENT_TELEMETRY_WINDOW_MS ? 'recent' : 'stale';
+}
 
 export async function listOrganizationDevices(
   session: CustomerSession,
@@ -75,7 +84,10 @@ export async function listOrganizationDevices(
       managementMode: row.management_mode as OrganizationDevice['managementMode'],
       connectionState: row.connection_state as OrganizationDevice['connectionState'],
       capabilities,
-      lastSeenAt: typeof row.last_seen_at === 'string' ? row.last_seen_at : null,
+      lastSeenAt: typeof row.last_seen_at === 'string' && Number.isFinite(Date.parse(row.last_seen_at)) ? row.last_seen_at : null,
+      telemetryFreshness: classifyTelemetryFreshness(
+        typeof row.last_seen_at === 'string' && Number.isFinite(Date.parse(row.last_seen_at)) ? row.last_seen_at : null,
+      ),
       updatedAt: row.updated_at,
     }];
   });
