@@ -278,3 +278,47 @@ export async function requestCustomerPasswordRecovery(
   }
   if (!response.ok) throw new Error('customer_auth_recovery_unavailable');
 }
+
+
+export async function updateCustomerPassword(
+  accessToken: string,
+  newPassword: string,
+  config: Pick<CustomerAuthConfig, 'supabaseUrl' | 'publishableKey'>,
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
+  if (typeof accessToken !== 'string' || accessToken.length < 20 || accessToken.length > 8192 || /\s/.test(accessToken)) {
+    throw new Error('customer_auth_invalid_access_token');
+  }
+  if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 1024) {
+    throw new Error('customer_auth_invalid_password');
+  }
+  if (!config.supabaseUrl || !config.publishableKey) throw new Error('customer_auth_not_configured');
+  let baseUrl: string;
+  try {
+    const parsed = new URL(config.supabaseUrl);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') throw new Error('invalid_supabase_url');
+    baseUrl = parsed.toString().replace(/\/$/, '');
+  } catch {
+    throw new Error('invalid_supabase_url');
+  }
+  let response: Response;
+  try {
+    response = await fetcher(`${baseUrl}/auth/v1/user`, {
+      method: 'PUT',
+      headers: {
+        apikey: config.publishableKey,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ password: newPassword }),
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw new Error('customer_auth_provider_unavailable');
+  }
+  if (response.status === 400 || response.status === 401 || response.status === 403) {
+    throw new Error('customer_auth_invalid_access_token');
+  }
+  if (!response.ok) throw new Error('customer_auth_password_update_failed');
+}
