@@ -84,12 +84,12 @@ export function NetworkWorkspaceView() {
 
   async function loadNetwork() {
     if (!organizationId) return;
-    setBusy(true); setError(''); setOverview(null);
+    setBusy(true); setError(''); setOverview(null); setTraffic([]); setTrafficError('');
     try {
       const permissions = await api.getOrganizationAccess(organizationId, token);
       setAccess(permissions);
       if (!permissions.capabilities.includes('network:read')) {
-        setOverview(null);
+        setOverview(null); setTraffic([]); setTrafficError('');
         setError('Your organization role does not include network read access.');
         return;
       }
