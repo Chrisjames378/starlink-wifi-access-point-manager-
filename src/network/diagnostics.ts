@@ -8,7 +8,7 @@ export interface NetworkDiagnostic {
   source: 'stored_observations';
 }
 interface DeviceInput { id: string; displayName: string; connectionState: string; telemetryFreshness: string; }
-interface ClientInput { id: string; hostname: string | null; observationSource: string; }
+interface ClientInput { id: string; hostname: string | null; observationSource: string; accessPointId?: string | null; lastSeenAt?: string | null; }
 interface TrafficInput {
   clientId: string;
   samples: number;
@@ -23,7 +23,10 @@ export function diagnoseNetwork(
   devices: DeviceInput[],
   clients: ClientInput[],
   traffic: TrafficInput[],
+  nowMs = Date.now(),
+  staleAfterMs = 15 * 60 * 1000,
 ): NetworkDiagnostic[] {
+  if (!Number.isFinite(nowMs) || !Number.isFinite(staleAfterMs) || staleAfterMs < 60_000 || staleAfterMs > 24 * 60 * 60 * 1000) throw new Error('invalid_diagnostic_window');
   const results: NetworkDiagnostic[] = [];
   for (const device of devices) {
     if (device.connectionState === 'offline' || device.connectionState === 'error') {
@@ -37,6 +40,22 @@ export function diagnoseNetwork(
         recommendation: 'Verify the monitoring agent, device reachability and last successful collection time.',
         source: 'stored_observations' });
     }
+  }
+  const staleByAccessPoint = new Map<string, number>();
+  for (const client of clients) {
+    if (client.observationSource !== 'live' || !client.accessPointId || !client.lastSeenAt) continue;
+    const seenAt = Date.parse(client.lastSeenAt);
+    if (!Number.isFinite(seenAt) || nowMs - seenAt <= staleAfterMs) continue;
+    staleByAccessPoint.set(client.accessPointId, (staleByAccessPoint.get(client.accessPointId) ?? 0) + 1);
+  }
+  for (const [accessPointId, count] of staleByAccessPoint) {
+    if (count < 3) continue;
+    const device = devices.find(item => item.id === accessPointId);
+    results.push({ id: `ap-client-cluster:${accessPointId}`, severity: 'warning',
+      title: `${device?.displayName ?? 'Access point'}: multiple clients have stale observations`,
+      evidence: `${count} live client records associated with this access point have not been observed within the freshness window.`,
+      recommendation: 'Check the access point power and uplink, then verify its client-discovery collector. Treat this as a possible shared issue until the access point is physically checked.',
+      source: 'stored_observations' });
   }
   const liveClientIds = new Set(clients.filter(client => client.observationSource === 'live').map(client => client.id));
   for (const sample of traffic) {
