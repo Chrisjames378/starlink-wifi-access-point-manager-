@@ -1,0 +1,78 @@
+import { useState } from 'react';
+import { Activity, LockKeyhole, RefreshCw, Server, ShieldCheck } from 'lucide-react';
+import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview } from '../client/skylink-api';
+
+const api = createSkyLinkApi();
+
+export function NetworkWorkspaceView() {
+  const [token, setToken] = useState('');
+  const [session, setSession] = useState<SkyLinkCustomerSession | null>(null);
+  const [organizationId, setOrganizationId] = useState('');
+  const [overview, setOverview] = useState<SkyLinkNetworkOverview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function connect() {
+    setBusy(true); setError(''); setOverview(null);
+    try {
+      const result = await api.getCustomerSession(token);
+      setSession(result);
+      setOrganizationId(result.memberships[0]?.organizationId ?? '');
+      if (!result.memberships.length) setError('This account is not yet a member of a SkyLink organization.');
+    } catch (cause) {
+      setSession(null);
+      setError(cause instanceof SkyLinkApiError ? cause.message : 'Could not verify this session. Check the service configuration and token.');
+    } finally { setBusy(false); }
+  }
+
+  async function loadNetwork() {
+    if (!organizationId) return;
+    setBusy(true); setError(''); setOverview(null);
+    try {
+      const result = await api.getNetworkOverview(organizationId, token);
+      setOverview(result);
+    } catch (cause) {
+      setError(cause instanceof SkyLinkApiError ? cause.message : 'Network data could not be loaded.');
+    } finally { setBusy(false); }
+  }
+
+  function disconnect() {
+    setToken(''); setSession(null); setOrganizationId(''); setOverview(null); setError('');
+  }
+
+  return <section className="space-y-5">
+    <header>
+      <div className="flex items-center gap-2 text-sky-500"><ShieldCheck className="h-5 w-5"/><span className="text-xs font-semibold uppercase tracking-widest">Customer workspace</span></div>
+      <h2 className="mt-2 text-xl font-semibold">Your network</h2>
+      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Read-only organization overview. This view displays database-backed records only; it never labels demo telemetry as live hardware data.</p>
+    </header>
+    <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0D131F]">
+      <div className="flex items-center gap-2 text-sm font-semibold"><LockKeyhole className="h-4 w-4"/> Secure session</div>
+      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Paste a Supabase access token from your authenticated SkyLink sign-in session. It stays in this component's memory and is not saved to browser storage. Sign-in UI and account recovery are not yet connected.</p>
+      <label className="mt-4 block text-xs font-medium">Access token</label>
+      <input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} placeholder="Paste access token" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-sky-500 dark:border-slate-700"/>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" disabled={busy || !token.trim()} onClick={connect} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Checking…' : 'Verify session'}</button>
+        {session && <button type="button" onClick={disconnect} className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-700">Disconnect</button>}
+        {session && <span className="text-xs text-emerald-600 dark:text-emerald-400">Session verified · {session.memberships.length} organization(s)</span>}
+      </div>
+      {session && session.memberships.length > 0 && <div className="mt-4">
+        <label className="block text-xs font-medium">Organization</label>
+        <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setOverview(null);}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
+          {session.memberships.map(m => <option key={m.organizationId} value={m.organizationId}>{m.organizationId} · {m.role}</option>)}
+        </select>
+        <button type="button" disabled={busy || !organizationId} onClick={loadNetwork} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-sky-500/50 px-4 py-2 text-sm font-semibold text-sky-600 disabled:opacity-50 dark:text-sky-400"><RefreshCw className="h-4 w-4"/> Load network</button>
+      </div>}
+      {error && <p role="alert" className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-700 dark:text-amber-300">{error}</p>}
+    </div>
+    {overview && <div className="grid gap-4 md:grid-cols-3">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><div className="flex items-center gap-2 text-xs text-slate-500"><Activity className="h-4 w-4"/> Data source</div><p className="mt-2 font-semibold">Supabase records</p><p className="text-xs text-slate-500">Fetched from authenticated organization scope</p></div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><div className="flex items-center gap-2 text-xs text-slate-500"><Server className="h-4 w-4"/> Sites</div><p className="mt-2 text-2xl font-semibold">{overview.sites.length}</p></div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><div className="flex items-center gap-2 text-xs text-slate-500"><Activity className="h-4 w-4"/> Registered devices</div><p className="mt-2 text-2xl font-semibold">{overview.devices.length}</p></div>
+    </div>}
+    {overview && <div className="grid gap-4 lg:grid-cols-2">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><h3 className="font-semibold">Sites</h3>{overview.sites.length ? overview.sites.map(site => <div key={site.id} className="mt-3 border-t border-slate-100 pt-3 text-sm dark:border-slate-800"><p className="font-medium">{site.name}</p><p className="text-xs text-slate-500">{site.timezone}</p></div>) : <p className="mt-3 text-sm text-slate-500">No sites registered yet.</p>}</div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]"><h3 className="font-semibold">Devices</h3>{overview.devices.length ? overview.devices.map(device => <div key={device.id} className="mt-3 border-t border-slate-100 pt-3 text-sm dark:border-slate-800"><div className="flex justify-between gap-3"><p className="font-medium">{device.displayName}</p><span className="text-xs text-slate-500">{device.connectionState}</span></div><p className="text-xs text-slate-500">{device.vendor} · {device.model ?? 'Model not supplied'} · {device.managementMode}</p></div>) : <p className="mt-3 text-sm text-slate-500">No devices registered yet. No live router connection is implied.</p>}</div>
+    </div>}
+  </section>;
+}
