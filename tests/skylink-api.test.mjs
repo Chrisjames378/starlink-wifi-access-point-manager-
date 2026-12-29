@@ -155,4 +155,40 @@ describe('SkyLink browser API client', () => {
     expect(JSON.parse(request.init.body)).toEqual({ newPassword: 'new-secure-password' });
   });
 
+
+  test('loads validated tenant client traffic analytics through the bearer API', async () => {
+    let request;
+    const api = createSkyLinkApi({
+      baseUrl: 'https://skylink.example',
+      fetcher: async (url, init) => {
+        request = { url: String(url), init };
+        return new Response(JSON.stringify({
+          organizationId, source: 'supabase', traffic: [{
+            clientId: '8b4e2d17-7f39-4d80-9e11-4c9b3f2a1d60', samples: 2,
+            latestObservedAt: '2026-01-01T00:00:10.000Z', receivedBytes: 100,
+            sentBytes: 200, receiveBytesPerSecond: 10, sendBytesPerSecond: 20,
+            intervalSeconds: 10, counterResets: 0, source: 'live',
+          }],
+        }), { status: 200 });
+      },
+    });
+    const result = await api.getClientTraffic(organizationId, 'valid-token');
+    expect(request.url).toBe(`https://skylink.example/api/org/${organizationId}/network/traffic`);
+    expect(new Headers(request.init.headers).get('Authorization')).toBe('Bearer valid-token');
+    expect(request.init.cache).toBe('no-store');
+    expect(result[0].receiveBytesPerSecond).toBe(10);
+  });
+
+  test('rejects simulated or malformed traffic analytics responses', async () => {
+    const api = createSkyLinkApi({ fetcher: async () => new Response(JSON.stringify({
+      organizationId, source: 'supabase', traffic: [{
+        clientId: '8b4e2d17-7f39-4d80-9e11-4c9b3f2a1d60', samples: 2,
+        latestObservedAt: '2026-01-01T00:00:10.000Z', receivedBytes: 100,
+        sentBytes: 200, receiveBytesPerSecond: 10, sendBytesPerSecond: 20,
+        intervalSeconds: 10, counterResets: 0, source: 'simulated',
+      }],
+    }), { status: 200 }) });
+    await expect(api.getClientTraffic(organizationId, 'valid-token')).rejects.toMatchObject({ status: 502 });
+  });
+
 });
