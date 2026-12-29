@@ -677,9 +677,11 @@ app.post('/api/org/:organizationId/network/devices', async (req: Request, res: R
     if (result.ok === false) {
       const status = result.reason === 'permission_denied' ? 403
         : result.reason === 'invalid_input' ? 400
+        : result.reason === 'idempotency_conflict' ? 409
         : result.reason === 'not_configured' ? 503 : 502;
       res.status(status).json({ error: status === 403 ? 'Network management permission is required.'
         : status === 400 ? 'The device registration details or Idempotency-Key are invalid.'
+        : status === 409 ? 'This Idempotency-Key was already used with different device details.'
         : status === 503 ? 'Device registration is not configured.'
         : 'Device registration is temporarily unavailable.' });
       return;
