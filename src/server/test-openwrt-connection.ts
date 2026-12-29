@@ -66,7 +66,7 @@ export async function testOrganizationOpenWrtConnection(
     signal: AbortSignal.timeout(20000),
   };
   const runtime = await createOpenWrtDeviceRuntime(context, store, allowedHosts, fetcher);
-  if (!runtime.ok) {
+  if (runtime.ok === false) {
     return { ok: false, reason: runtime.reason === 'host_not_allowed' ? 'host_not_allowed'
       : runtime.reason === 'not_found' || runtime.reason === 'scope_mismatch' || runtime.reason === 'invalid_secret'
         ? 'credential_unavailable' : 'device_not_ready' };
