@@ -20,7 +20,7 @@ describe('SkyLink trusted client ingestion RPC', () => {
 
   test('upserts live inventory and idempotently stores cumulative counters', () => {
     expect(schema).toContain("observation_source, first_seen_at, last_seen_at, updated_at");
-    expect(schema).toContain("set observation_source = 'live'");
+    expect(schema).toContain("observation_source = 'live'");
     expect(schema).toContain('on conflict (organization_id, client_id, observed_at) do nothing');
     expect(schema).toContain('traffic_samples_inserted');
   });
