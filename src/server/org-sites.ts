@@ -21,7 +21,9 @@ export async function listOrganizationSites(
     throw new Error('organization_network_read_denied');
   }
 
-  const baseUrl = new URL(config.supabaseUrl);
+  if (!config.supabaseUrl || !config.serviceRoleKey) throw new Error('organization_data_not_configured');
+  let baseUrl: URL;
+  try { baseUrl = new URL(config.supabaseUrl); } catch { throw new Error('invalid_supabase_url'); }
   if (baseUrl.protocol !== 'https:' && baseUrl.hostname !== 'localhost') {
     throw new Error('invalid_supabase_url');
   }
@@ -35,9 +37,12 @@ export async function listOrganizationSites(
     headers: {
       apikey: config.serviceRoleKey,
       Authorization: `Bearer ${config.serviceRoleKey}`,
+      Accept: 'application/json',
     },
+    cache: 'no-store',
+    redirect: 'error',
     signal: AbortSignal.timeout(8000),
-  });
+  }).catch(() => { throw new Error('organization_site_lookup_failed'); });
   if (!response.ok) throw new Error('organization_site_lookup_failed');
   const rows = await response.json() as Array<Record<string, unknown>>;
   if (!Array.isArray(rows)) throw new Error('invalid_organization_site_response');
