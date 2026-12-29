@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
 import { revolutRouter } from './src/server/revolut.js';
 import { requireAdmin } from './src/server/admin-auth.js';
+import { securityHeaders } from './src/server/security-headers.js';
 import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession, requestCustomerPasswordRecovery, updateCustomerPassword } from './src/server/customer-auth.js';
 import { getOrganizationAccess } from './src/server/org-permissions.js';
 import { listOrganizationDevices } from './src/server/org-network.js';
@@ -21,6 +22,7 @@ const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
 app.disable('x-powered-by');
+app.use(securityHeaders);
 app.use(express.json({ limit: '48kb', verify: (req, _res, buf) => { (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf); } }));
 app.use('/api/revolut', revolutRouter);
 
