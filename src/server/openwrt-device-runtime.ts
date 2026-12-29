@@ -13,7 +13,7 @@ export type OpenWrtRuntimeResult =
 export function isOpenWrtHostAllowed(baseUrl: string, allowedHosts: readonly string[]): boolean {
   try {
     const url = new URL(baseUrl);
-    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false;
+    if (url.protocol !== 'https:' || (url.port && url.port !== '443') || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false;
     const host = url.hostname.toLowerCase();
     if (!HOSTNAME.test(host) || host.endsWith('.local') || host.endsWith('.internal')) return false;
     return allowedHosts.some((entry) => entry.trim().toLowerCase() === host);
