@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readBearerToken, resolveCustomerSession } from '../src/server/customer-auth.js';
+import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword } from '../src/server/customer-auth.js';
 
 const config = {
   supabaseUrl: 'https://example.supabase.co',
