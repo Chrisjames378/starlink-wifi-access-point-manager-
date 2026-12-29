@@ -72,3 +72,10 @@ The endpoint and UI are code-complete and CI-tested, but no traffic data is curr
 `src/network/health-alerts.ts` derives conservative read-only alerts from the tenant-scoped overview already returned to an authenticated customer. It flags devices whose stored connection state is offline, error or degraded; stale/unknown device telemetry; and live-labelled client observations older than 15 minutes or without a valid last-seen time. Non-live client records are not treated as disconnected clients. Alerts are ordered by severity and include their stored observation time where available.
 
 These are freshness and stored-state indicators only. They do not actively ping devices, prove that a device is currently offline, or send email/SMS notifications. A real alert-delivery service requires configured notification destinations, consent, provider credentials, delivery retries and an auditable event lifecycle. The current implementation deliberately does not send notifications.
+
+
+## Explainable network diagnostics
+
+`src/network/diagnostics.ts` adds deterministic troubleshooting guidance from the authenticated workspace's stored device states, source-labelled client inventory and live-labelled traffic summaries. It highlights recorded offline/error device states, stale device telemetry, counter resets and insufficient consecutive traffic samples. Each finding includes the evidence used and a cautious manual check; no automatic remediation is issued.
+
+This is an explainable rule engine, not a generative AI model or predictive anomaly detector. It deliberately does not label a high byte rate as abnormal without a per-network baseline, and it ignores non-live traffic. The workspace also loads the network overview independently of traffic analytics so an unavailable traffic table does not hide the rest of the network view. No traffic samples are generated or inferred by this feature.
