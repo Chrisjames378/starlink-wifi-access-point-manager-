@@ -32,6 +32,7 @@ create policy "Members can read their client traffic samples"
     select 1 from public.skylink_org_members m
     where m.organization_id = skylink_client_traffic_samples.organization_id
       and m.user_id = (select auth.uid())
+      and m.role in ('owner','admin','operator','viewer')
   ));
 revoke insert, update, delete on public.skylink_client_traffic_samples from anon, authenticated;
 grant select on public.skylink_client_traffic_samples to authenticated;
