@@ -5,6 +5,8 @@ import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type Sk
 const api = createSkyLinkApi();
 
 export function NetworkWorkspaceView() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
   const [session, setSession] = useState<SkyLinkCustomerSession | null>(null);
   const [organizationId, setOrganizationId] = useState('');
@@ -16,7 +18,10 @@ export function NetworkWorkspaceView() {
   async function connect() {
     setBusy(true); setError(''); setOverview(null); setAccess(null); setSession(null); setOrganizationId('');
     try {
-      const result = await api.getCustomerSession(token);
+      const credentials = await api.signInCustomer(email, password);
+      setToken(credentials.accessToken);
+      setPassword('');
+      const result = await api.getCustomerSession(credentials.accessToken);
       setSession(result);
       setAccess(null);
       setOrganizationId(result.memberships[0]?.organizationId ?? '');
@@ -47,7 +52,7 @@ export function NetworkWorkspaceView() {
   }
 
   function disconnect() {
-    setToken(''); setSession(null); setOrganizationId(''); setOverview(null); setAccess(null); setError('');
+    setToken(''); setEmail(''); setPassword(''); setSession(null); setOrganizationId(''); setOverview(null); setAccess(null); setError('');
   }
 
   return <section className="space-y-5">
@@ -58,11 +63,13 @@ export function NetworkWorkspaceView() {
     </header>
     <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0D131F]">
       <div className="flex items-center gap-2 text-sm font-semibold"><LockKeyhole className="h-4 w-4"/> Secure session</div>
-      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Paste a Supabase access token from your authenticated SkyLink sign-in session. It stays in this component's memory and is not saved to browser storage. Sign-in UI and account recovery are not yet connected.</p>
-      <label className="mt-4 block text-xs font-medium">Access token</label>
-      <input type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} placeholder="Paste access token" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-sky-500 dark:border-slate-700"/>
+      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Sign in through the SkyLink server using your Supabase customer account. Passwords and session tokens are kept in component memory only and are never written to browser storage.</p>
+      <label className="mt-4 block text-xs font-medium">Email address</label>
+      <input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-sky-500 dark:border-slate-700"/>
+      <label className="mt-3 block text-xs font-medium">Password</label>
+      <input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Your account password" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-sky-500 dark:border-slate-700"/>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" disabled={busy || !token.trim()} onClick={connect} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Checking…' : 'Verify session'}</button>
+        <button type="button" disabled={busy || !email.trim() || password.length < 8} onClick={connect} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in securely'}</button>
         {session && <button type="button" onClick={disconnect} className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-700">Disconnect</button>}
         {session && <span className="text-xs text-emerald-600 dark:text-emerald-400">Session verified · {session.memberships.length} organization(s)</span>}
       </div>
