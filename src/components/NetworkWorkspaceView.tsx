@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Activity, LockKeyhole, RefreshCw, Server, ShieldCheck } from 'lucide-react';
 import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview, type SkyLinkOrganizationAccess } from '../client/skylink-api';
 
@@ -8,6 +8,8 @@ export function NetworkWorkspaceView() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
+  const [refreshToken, setRefreshToken] = useState('');
+  const [expiresAt, setExpiresAt] = useState(0);
   const [session, setSession] = useState<SkyLinkCustomerSession | null>(null);
   const [organizationId, setOrganizationId] = useState('');
   const [overview, setOverview] = useState<SkyLinkNetworkOverview | null>(null);
@@ -20,6 +22,8 @@ export function NetworkWorkspaceView() {
     try {
       const credentials = await api.signInCustomer(email, password);
       setToken(credentials.accessToken);
+      setRefreshToken(credentials.refreshToken);
+      setExpiresAt(Date.now() + credentials.expiresIn * 1000);
       setPassword('');
       const result = await api.getCustomerSession(credentials.accessToken);
       setSession(result);
@@ -27,11 +31,30 @@ export function NetworkWorkspaceView() {
       setOrganizationId(result.memberships[0]?.organizationId ?? '');
       if (!result.memberships.length) setError('This account is not yet a member of a SkyLink organization.');
     } catch (cause) {
+      setToken(''); setRefreshToken(''); setExpiresAt(0); setPassword('');
       setSession(null);
       setAccess(null);
       setError(cause instanceof SkyLinkApiError ? cause.message : 'Could not verify this session. Check the service configuration and token.');
     } finally { setBusy(false); }
   }
+
+  useEffect(() => {
+    if (!token || !refreshToken || !expiresAt) return;
+    const delay = Math.max(0, expiresAt - Date.now() - 60_000);
+    const timer = window.setTimeout(async () => {
+      try {
+        const next = await api.refreshCustomerSession(refreshToken);
+        setToken(next.accessToken);
+        setRefreshToken(next.refreshToken);
+        setExpiresAt(Date.now() + next.expiresIn * 1000);
+      } catch {
+        setToken(''); setRefreshToken(''); setExpiresAt(0);
+        setSession(null); setOrganizationId(''); setOverview(null); setAccess(null);
+        setError('Your session expired or could not be refreshed. Please sign in again.');
+      }
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [token, refreshToken, expiresAt]);
 
   async function loadNetwork() {
     if (!organizationId) return;
@@ -51,8 +74,14 @@ export function NetworkWorkspaceView() {
     } finally { setBusy(false); }
   }
 
-  function disconnect() {
-    setToken(''); setEmail(''); setPassword(''); setSession(null); setOrganizationId(''); setOverview(null); setAccess(null); setError('');
+  async function disconnect() {
+    const activeToken = token;
+    setToken(''); setRefreshToken(''); setExpiresAt(0); setEmail(''); setPassword('');
+    setSession(null); setOrganizationId(''); setOverview(null); setAccess(null); setError('');
+    if (activeToken) {
+      try { await api.signOutCustomer(activeToken); }
+      catch { setError('Disconnected locally, but the server could not confirm session revocation.'); }
+    }
   }
 
   return <section className="space-y-5">
@@ -71,7 +100,7 @@ export function NetworkWorkspaceView() {
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" disabled={busy || !email.trim() || password.length < 8} onClick={connect} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in securely'}</button>
         {session && <button type="button" onClick={disconnect} className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-700">Disconnect</button>}
-        {session && <span className="text-xs text-emerald-600 dark:text-emerald-400">Session verified · {session.memberships.length} organization(s)</span>}
+        {session && <span className="text-xs text-emerald-600 dark:text-emerald-400">Session verified · {session.memberships.length} organization(s) · auto-refresh enabled</span>}
       </div>
       {session && session.memberships.length > 0 && <div className="mt-4">
         <label className="block text-xs font-medium">Organization</label>
