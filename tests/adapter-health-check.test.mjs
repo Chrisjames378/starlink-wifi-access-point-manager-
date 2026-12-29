@@ -12,25 +12,25 @@ describe('bounded adapter health checks', () => {
   test('preserves live source only when the adapter explicitly reports live data', async () => {
     const result = await checkAdapterHealth({
       health: async () => ({
-        state: 'online',
-        checkedAt: '2026-12-29T00:00:00.000Z',
-        latencyMs: 23,
-        source: 'live',
-        message: 'Reachable',
+        state: 'online', checkedAt: '2026-12-29T00:00:00.000Z',
+        latencyMs: 23, source: 'live', message: 'Reachable',
       }),
     }, context);
     expect(result).toEqual({
-      state: 'online',
-      checkedAt: '2026-12-29T00:00:00.000Z',
-      latencyMs: 23,
-      source: 'live',
-      message: 'Reachable',
+      state: 'online', checkedAt: '2026-12-29T00:00:00.000Z',
+      latencyMs: 23, source: 'live', message: 'Reachable',
     });
   });
 
-  test('reports timeout without claiming live telemetry', async () => {
+  test('aborts adapter work when the health deadline expires', async () => {
+    let wasAborted = false;
     const result = await checkAdapterHealth({
-      health: () => new Promise(() => {}),
+      health: ({ signal }) => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          wasAborted = true;
+          reject(signal.reason);
+        }, { once: true });
+      }),
     }, context, {
       timeoutMs: 250,
       now: () => new Date('2026-12-29T01:00:00.000Z'),
@@ -38,6 +38,24 @@ describe('bounded adapter health checks', () => {
     expect(result.state).toBe('error');
     expect(result.source).toBe('simulated');
     expect(result.message).toContain('timed out');
+    expect(wasAborted).toBe(true);
+  });
+
+  test('forwards caller cancellation to the adapter', async () => {
+    const caller = new AbortController();
+    let wasAborted = false;
+    const pending = checkAdapterHealth({
+      health: ({ signal }) => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          wasAborted = true;
+          reject(signal.reason);
+        }, { once: true });
+      }),
+    }, { ...context, signal: caller.signal });
+    caller.abort();
+    const result = await pending;
+    expect(wasAborted).toBe(true);
+    expect(result.state).toBe('error');
   });
 
   test('rejects invalid timestamps and out-of-range latency', async () => {
@@ -57,10 +75,8 @@ describe('bounded adapter health checks', () => {
   test('sanitizes adapter-provided messages', async () => {
     const result = await checkAdapterHealth({
       health: async () => ({
-        state: 'degraded',
-        checkedAt: new Date().toISOString(),
-        source: 'cached',
-        message: 'x'.repeat(500),
+        state: 'degraded', checkedAt: new Date().toISOString(),
+        source: 'cached', message: 'x'.repeat(500),
       }),
     }, context);
     expect(result.message).toHaveLength(240);
