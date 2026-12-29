@@ -192,3 +192,34 @@ describe('SkyLink browser API client', () => {
   });
 
 });
+  test('registers a read-only device with a bearer token and idempotency key', async () => {
+    let request;
+    const api = createSkyLinkApi({
+      baseUrl: 'https://skylink.example',
+      fetcher: async (url, init) => {
+        request = { url: String(url), init };
+        return new Response(JSON.stringify({ deviceId: '33333333-3333-4333-8333-333333333333', created: true, managementMode: 'read_only', connectionState: 'unconfigured' }), { status: 201 });
+      },
+    });
+    const result = await api.registerNetworkDevice(organizationId, 'valid-token', { siteId: '22222222-2222-4222-8222-222222222222', vendor: 'openwrt', displayName: 'Office router', model: 'GL-MT6000' });
+    expect(result).toEqual({ deviceId: '33333333-3333-4333-8333-333333333333', created: true });
+    expect(request.url).toBe(`https://skylink.example/api/org/${organizationId}/network/devices`);
+    expect(request.init.method).toBe('POST');
+    expect(request.init.credentials).toBe('omit');
+    expect(request.init.cache).toBe('no-store');
+    expect(new Headers(request.init.headers).get('Authorization')).toBe('Bearer valid-token');
+    expect(new Headers(request.init.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(JSON.parse(request.init.body)).toEqual({ siteId: '22222222-2222-4222-8222-222222222222', vendor: 'openwrt', displayName: 'Office router', model: 'GL-MT6000' });
+  });
+
+  test('rejects invalid device input before network access and maps permission/conflict failures', async () => {
+    let calls = 0;
+    const invalid = createSkyLinkApi({ fetcher: async () => { calls += 1; return new Response('{}'); } });
+    await expect(invalid.registerNetworkDevice(organizationId, 'valid-token', { siteId: 'bad', vendor: 'openwrt', displayName: 'Router' })).rejects.toMatchObject({ status: 400 });
+    expect(calls).toBe(0);
+    const denied = createSkyLinkApi({ fetcher: async () => new Response('{}', { status: 403 }) });
+    await expect(denied.registerNetworkDevice(organizationId, 'valid-token', { siteId: '22222222-2222-4222-8222-222222222222', vendor: 'openwrt', displayName: 'Router' })).rejects.toMatchObject({ status: 403, message: 'Your organization role cannot register network devices.' });
+    const conflict = createSkyLinkApi({ fetcher: async () => new Response('{}', { status: 409 }) });
+    await expect(conflict.registerNetworkDevice(organizationId, 'valid-token', { siteId: '22222222-2222-4222-8222-222222222222', vendor: 'openwrt', displayName: 'Router' })).rejects.toMatchObject({ status: 409 });
+  });
+
