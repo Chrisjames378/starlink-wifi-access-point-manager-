@@ -13,7 +13,7 @@ const encrypted=(await import('../src/server/device-secret-crypto.ts')).encryptD
  {organizationId:org,deviceId:device,credentialRef:ref,vendor:'openwrt'},keyring);
 function response(body,status=200){return Response.json(body,{status});}
 function routerFetch(){
- return async (input:any,init:any)=>{
+ return async (input,init)=>{
   const url=String(input);
   if(url.includes('/rest/v1/skylink_network_devices')) return response([{id:device,site_id:site,vendor:'openwrt',management_mode:'read_only',credential_ref:ref}]);
   if(url.includes('/rest/v1/skylink_device_secrets')) return response([{id:ref,organization_id:org,device_id:device,vendor:'openwrt',
