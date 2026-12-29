@@ -45,7 +45,12 @@ function validIpv4(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 45) return undefined;
   const parts = value.split('.');
   if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return undefined;
-  return parts.map(Number).join('.');
+  const octets = parts.map(Number);
+  // DHCP client addresses must be unicast host addresses, not unspecified,
+  // loopback, multicast, or limited broadcast values.
+  if (octets[0] === 0 || octets[0] === 127 || octets[0] >= 224
+    || octets.every((octet) => octet === 255)) return undefined;
+  return octets.join('.');
 }
 
 function readLeaseIndex(payload: Record<string, unknown>): Map<string, { hostname?: string; ipAddress?: string }> {
