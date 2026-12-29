@@ -17,6 +17,10 @@ describe('device registration RPC security', () => {
   });
   test('writes an idempotency record and audit event atomically', () => {
     expect(sql).toMatch(/primary key \(organization_id, request_id\)/i);
+    expect(sql).toMatch(/request_fingerprint text not null/i);
+    expect(sql).toMatch(/pg_advisory_xact_lock/i);
+    expect(sql).toMatch(/registration_idempotency_key_reused/i);
+    expect(sql).toMatch(/v_existing_fingerprint <> v_request_fingerprint/i);
     expect(sql).toMatch(/insert into public\.skylink_device_registration_requests/i);
     expect(sql).toMatch(/insert into public\.skylink_audit_log/i);
     expect(sql).toMatch(/network_device\.register/i);
