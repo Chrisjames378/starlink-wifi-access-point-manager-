@@ -7,9 +7,10 @@
 - Wireless interface discovery through `network.wireless status`
 - Associated client discovery through per-interface `hostapd.<ifname> get_clients`
 - Validated MAC addresses and optional receive/transmit byte counters
+- Optional DHCP IPv4 lease enrichment for connected clients (hostname and IP address), with invalid lease data discarded
 - Live-source labels only after successful authenticated RPC calls
 
-Wireless discovery is deliberately bounded to 16 active interfaces. Unsupported or unavailable hostapd interfaces are skipped; malformed client identifiers are discarded. Client records do not currently include DHCP hostname or IP enrichment.
+Wireless discovery is deliberately bounded to 16 active interfaces. Unsupported or unavailable hostapd interfaces are skipped; malformed client identifiers are discarded. DHCP enrichment is best-effort: if the router does not expose `dhcp.ipv4leases`, associated clients are still returned without hostname/IP fields. Lease parsing is bounded and validates MAC and IPv4 values.
 
 ## Not yet enabled
 - WAN/LAN throughput metrics and historical traffic graphs
