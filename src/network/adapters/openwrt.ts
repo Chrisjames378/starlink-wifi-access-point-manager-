@@ -2,6 +2,7 @@ import type {
   AdapterCapability, AdapterContext, AdapterDevice, AdapterHealth,
   NetworkAdapter, NetworkClient, NetworkCommand, NetworkMetric,
 } from './types.js';
+import { validateMacAddress } from './types.js';
 
 export interface OpenWrtAdapterConfig {
   baseUrl: string;
@@ -12,8 +13,11 @@ export interface OpenWrtAdapterConfig {
 }
 
 type UbusEnvelope = [number, string, Record<string, unknown>];
-const CAPABILITIES: ReadonlySet<AdapterCapability> = new Set(['health.read', 'inventory.read']);
+const CAPABILITIES: ReadonlySet<AdapterCapability> = new Set([
+  'health.read', 'inventory.read', 'clients.read', 'wireless.read',
+]);
 const MAX_TIMEOUT_MS = 15_000;
+const MAX_WIRELESS_INTERFACES = 16;
 
 function safeBaseUrl(value: string): string {
   const parsed = new URL(value);
@@ -22,6 +26,34 @@ function safeBaseUrl(value: string): string {
     throw new Error('OpenWrt endpoint must be an HTTPS origin without embedded credentials or path.');
   }
   return parsed.origin;
+}
+
+function safeInterfaceName(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,15}$/.test(value) ? value : undefined;
+}
+
+function readCounter(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const parsed = Number(value);
+    if (Number.isSafeInteger(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+function readClientBytes(client: Record<string, unknown>, direction: 'rx' | 'tx'): number | undefined {
+  const direct = readCounter(client[direction]);
+  if (direct !== undefined) return direct;
+  const counters = client.bytes;
+  if (counters && typeof counters === 'object') {
+    const nested = readCounter((counters as Record<string, unknown>)[direction]);
+    if (nested !== undefined) return nested;
+  }
+  const detailed = client[direction];
+  if (detailed && typeof detailed === 'object') {
+    return readCounter((detailed as Record<string, unknown>).bytes);
+  }
+  return undefined;
 }
 
 /** Read-only ubus adapter. Construct only with server-resolved secrets. */
@@ -85,6 +117,58 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
     return { hostname, model };
   }
 
+  async function readWirelessClients(context: AdapterContext): Promise<NetworkClient[]> {
+    const session = await login(context.timeoutMs, context.signal);
+    const wireless = await rpc(session, 'network.wireless', 'status', {}, context.timeoutMs, context.signal);
+    const radios = wireless.radios;
+    if (!radios || typeof radios !== 'object' || Array.isArray(radios)) return [];
+
+    const interfaces: string[] = [];
+    for (const radio of Object.values(radios as Record<string, unknown>)) {
+      if (!radio || typeof radio !== 'object') continue;
+      const entries = (radio as Record<string, unknown>).interfaces;
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries) {
+        if (!entry || typeof entry !== 'object') continue;
+        const item = entry as Record<string, unknown>;
+        if (item.up !== true) continue;
+        const ifname = safeInterfaceName(item.ifname);
+        if (ifname && !interfaces.includes(ifname)) interfaces.push(ifname);
+        if (interfaces.length >= MAX_WIRELESS_INTERFACES) break;
+      }
+      if (interfaces.length >= MAX_WIRELESS_INTERFACES) break;
+    }
+
+    const found = new Map<string, NetworkClient>();
+    for (const ifname of interfaces) {
+      let response: Record<string, unknown>;
+      try {
+        response = await rpc(session, `hostapd.${ifname}`, 'get_clients', {}, context.timeoutMs, context.signal);
+      } catch (error) {
+        if (context.signal?.aborted) throw error;
+        continue;
+      }
+      const clients = response.clients;
+      if (!clients || typeof clients !== 'object' || Array.isArray(clients)) continue;
+      for (const [rawMac, rawClient] of Object.entries(clients as Record<string, unknown>)) {
+        const macAddress = rawMac.trim().toUpperCase();
+        if (!validateMacAddress(macAddress) || !rawClient || typeof rawClient !== 'object') continue;
+        const detail = rawClient as Record<string, unknown>;
+        const key = macAddress.toLowerCase();
+        found.set(key, {
+          id: key,
+          macAddress,
+          connected: true,
+          ...(readClientBytes(detail, 'rx') === undefined ? {} : { rxBytes: readClientBytes(detail, 'rx') }),
+          ...(readClientBytes(detail, 'tx') === undefined ? {} : { txBytes: readClientBytes(detail, 'tx') }),
+          source: 'live',
+          observedAt: now().toISOString(),
+        });
+      }
+    }
+    return [...found.values()];
+  }
+
   return {
     vendor: 'openwrt',
     capabilities: CAPABILITIES,
@@ -114,7 +198,9 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
         lastSeenAt: now().toISOString(), source: 'live',
       }];
     },
-    async listClients(_context: AdapterContext): Promise<NetworkClient[]> { return []; },
+    async listClients(context: AdapterContext): Promise<NetworkClient[]> {
+      return readWirelessClients(context);
+    },
     async readMetrics(_context: AdapterContext): Promise<NetworkMetric[]> { return []; },
     async executeCommand(_context: AdapterContext, _command: NetworkCommand) {
       return {
