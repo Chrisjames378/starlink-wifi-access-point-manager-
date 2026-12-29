@@ -34,3 +34,9 @@ A vendor may only be reported as integrated after all of the following are true:
 The adapter types and registry are scaffolding, and the registry intentionally starts empty, so no vendor is falsely represented as connected. OpenWrt has a read-only adapter implementation for authenticated health, router identity, wireless clients and optional DHCP lease enrichment; its transport tests are mocked and no physical router has been verified. The organisation workspace currently reads tenant-scoped inventory records from Supabase and classifies last-seen telemetry as recent (within 15 minutes), stale or unknown. This freshness label does not independently prove device connectivity.
 
 Do not connect live routers or enable configuration changes as part of this foundation work.
+
+## Connected-client inventory
+
+The customer workspace now reads a tenant-scoped client inventory from `skylink_network_clients`. Records can associate a client MAC address with a site and optional access-point device, plus bounded hostname, IPv4 address, vendor hint, observation source and first/last-seen timestamps. The API is read-only, capped at 200 rows, validates identifiers and address formats, and never accepts browser-side writes.
+
+This is an inventory data model and display path, not a live discovery integration. The table remains empty until a trusted server-side ingestion path receives observations from supported network hardware. Do not manually mark records as live or infer connection status from a stored client row.
