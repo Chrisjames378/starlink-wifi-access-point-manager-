@@ -56,3 +56,12 @@ The server-only module `src/server/client-ingestion.ts` accepts a configured Ope
 Migration `20261229000600_skylink_client_ingestion_rpc.sql` adds the transactional database function. It verifies that the access point belongs to the same organization and site, upserts the client inventory while preserving the earliest first-seen and latest last-seen timestamps, and stores cumulative RX/TX snapshots. A unique organization/client/observation-time key makes repeated samples idempotent. The function is executable only by Supabase `service_role`; browser roles cannot call it.
 
 **Not yet connected to a running router:** no public ingestion route, scheduler, credential resolver or physical OpenWrt device has been configured. The module is a tested server-side building block. Do not register credentials or apply migrations until the dedicated SkyLink Supabase project and protected router management network are confirmed.
+
+
+## Client traffic intelligence (read-only)
+
+`src/server/org-client-traffic.ts` reads a bounded set of tenant-filtered historical samples through the server-only Supabase service role. It accepts a maximum seven-day query window and 5,000 rows. Analytics use only records labelled `live`; simulated, cached, estimated and malformed rows are excluded. Consecutive cumulative counter readings are converted into byte deltas and per-second rates. Counter decreases are treated as resets and never emitted as negative traffic. Duplicate or non-increasing timestamps do not produce rates.
+
+Authenticated customers with `network:read` can retrieve summaries from `GET /api/org/:organizationId/network/traffic`. The customer workspace now displays live-labelled download/upload rates, observed byte totals, sample count and counter resets. These are historical interval rates, not a promise of instantaneous throughput; the rate is unavailable until two valid samples exist.
+
+The endpoint and UI are code-complete and CI-tested, but no traffic data is currently ingested and migration `20261229000500_skylink_client_traffic.sql` remains unapplied. The API will not produce live metrics until the dedicated SkyLink database is configured and a physical router supplies genuine observations.
