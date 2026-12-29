@@ -19,6 +19,7 @@ function fakeFetch() {
       return Response.json([[0, 'leases', { leases: [
         { macaddr: 'AA:BB:CC:DD:EE:01', ipaddr: '192.168.1.101', hostname: 'test-phone' },
         { macaddr: 'not-a-mac', ipaddr: '999.1.1.1', hostname: 'invalid' },
+        { macaddr: 'AA:BB:CC:DD:EE:02', ipaddr: '999.1.1.1', hostname: 'partial-device' },
       ] }]]);
     }
     if (request[1] === 'network.wireless' && request[2] === 'status') {
@@ -29,6 +30,7 @@ function fakeFetch() {
     if (request[1] === 'hostapd.wlan0' && request[2] === 'get_clients') {
       return Response.json([[0, 'clients', { clients: {
         'AA:BB:CC:DD:EE:01': { bytes: { rx: 1234, tx: 5678 } },
+        'AA:BB:CC:DD:EE:02': { bytes: { rx: 10, tx: 20 } },
         'invalid-mac': { bytes: { rx: 1, tx: 2 } },
       } }]]);
     }
@@ -76,7 +78,7 @@ describe('OpenWrt read-only adapter', () => {
       fetcher, now: () => new Date('2026-12-29T02:00:00.000Z'),
     });
     const clients = await adapter.listClients(context);
-    expect(clients).toHaveLength(1);
+    expect(clients).toHaveLength(2);
     expect(clients[0]).toMatchObject({
       id: 'aa:bb:cc:dd:ee:01',
       macAddress: 'AA:BB:CC:DD:EE:01',
@@ -87,6 +89,8 @@ describe('OpenWrt read-only adapter', () => {
       txBytes: 5678,
       source: 'live',
     });
+    expect(clients[1]).toMatchObject({ macAddress: 'AA:BB:CC:DD:EE:02', hostname: 'partial-device', connected: true });
+    expect(clients[1].ipAddress).toBeUndefined();
     expect(calls.some((call) => call.body[1] === 'network.wireless' && call.body[2] === 'status')).toBe(true);
     expect(calls.some((call) => call.body[1] === 'hostapd.wlan0' && call.body[2] === 'get_clients')).toBe(true);
     expect(calls.some((call) => call.body[1] === 'hostapd.wlan1')).toBe(false);
