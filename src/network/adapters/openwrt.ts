@@ -155,12 +155,14 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
         if (!validateMacAddress(macAddress) || !rawClient || typeof rawClient !== 'object') continue;
         const detail = rawClient as Record<string, unknown>;
         const key = macAddress.toLowerCase();
+        const rxBytes = readClientBytes(detail, 'rx');
+        const txBytes = readClientBytes(detail, 'tx');
         found.set(key, {
           id: key,
           macAddress,
           connected: true,
-          ...(readClientBytes(detail, 'rx') === undefined ? {} : { rxBytes: readClientBytes(detail, 'rx') }),
-          ...(readClientBytes(detail, 'tx') === undefined ? {} : { txBytes: readClientBytes(detail, 'tx') }),
+          ...(rxBytes === undefined ? {} : { rxBytes }),
+          ...(txBytes === undefined ? {} : { txBytes }),
           source: 'live',
           observedAt: now().toISOString(),
         });
