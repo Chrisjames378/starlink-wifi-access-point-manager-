@@ -20,6 +20,9 @@ function fakeFetch() {
         { macaddr: 'AA:BB:CC:DD:EE:01', ipaddr: '192.168.1.101', hostname: 'test-phone' },
         { macaddr: 'not-a-mac', ipaddr: '999.1.1.1', hostname: 'invalid' },
         { macaddr: 'AA:BB:CC:DD:EE:02', ipaddr: '999.1.1.1', hostname: 'partial-device' },
+        { macaddr: 'AA:BB:CC:DD:EE:03', ipaddr: '224.0.0.1', hostname: 'multicast-lease' },
+        { macaddr: 'AA:BB:CC:DD:EE:04', ipaddr: '127.0.0.1', hostname: 'loopback-lease' },
+        { macaddr: 'AA:BB:CC:DD:EE:05', ipaddr: '0.0.0.0', hostname: 'unspecified-lease' },
       ] }]]);
     }
     if (request[1] === 'network.wireless' && request[2] === 'status') {
@@ -31,6 +34,9 @@ function fakeFetch() {
       return Response.json([[0, 'clients', { clients: {
         'AA:BB:CC:DD:EE:01': { bytes: { rx: 1234, tx: 5678 } },
         'AA:BB:CC:DD:EE:02': { bytes: { rx: 10, tx: 20 } },
+        'AA:BB:CC:DD:EE:03': { bytes: { rx: 30, tx: 40 } },
+        'AA:BB:CC:DD:EE:04': { bytes: { rx: 50, tx: 60 } },
+        'AA:BB:CC:DD:EE:05': { bytes: { rx: 70, tx: 80 } },
         'invalid-mac': { bytes: { rx: 1, tx: 2 } },
       } }]]);
     }
@@ -91,6 +97,12 @@ describe('OpenWrt read-only adapter', () => {
     });
     expect(clients[1]).toMatchObject({ macAddress: 'AA:BB:CC:DD:EE:02', hostname: 'partial-device', connected: true });
     expect(clients[1].ipAddress).toBeUndefined();
+    for (const macAddress of ['AA:BB:CC:DD:EE:03', 'AA:BB:CC:DD:EE:04', 'AA:BB:CC:DD:EE:05']) {
+      const client = clients.find((item) => item.macAddress === macAddress);
+      expect(client).toBeDefined();
+      expect(client.ipAddress).toBeUndefined();
+      expect(client.hostname).toBeDefined();
+    }
     expect(calls.some((call) => call.body[1] === 'network.wireless' && call.body[2] === 'status')).toBe(true);
     expect(calls.some((call) => call.body[1] === 'hostapd.wlan0' && call.body[2] === 'get_clients')).toBe(true);
     expect(calls.some((call) => call.body[1] === 'hostapd.wlan1')).toBe(false);
