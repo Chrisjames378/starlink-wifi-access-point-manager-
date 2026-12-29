@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Activity, LockKeyhole, RefreshCw, Server, ShieldCheck } from 'lucide-react';
+import { buildNetworkHealthAlerts } from '../network/health-alerts';
 import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview, type SkyLinkOrganizationAccess, type SkyLinkClientTrafficSummary } from '../client/skylink-api';
 
 const api = createSkyLinkApi();
@@ -40,7 +41,7 @@ export function NetworkWorkspaceView() {
   }
 
   async function connect() {
-    setBusy(true); setError(''); setOverview(null); setTraffic([]); setTraffic([]); setAccess(null); setSession(null); setOrganizationId('');
+    setBusy(true); setError(''); setOverview(null); setTraffic([]); setAccess(null); setSession(null); setOrganizationId('');
     try {
       const credentials = await api.signInCustomer(email, password);
       setToken(credentials.accessToken);
@@ -111,6 +112,7 @@ export function NetworkWorkspaceView() {
   const onlineDevices = overview?.devices.filter(device => device.connectionState === 'online').length ?? 0;
   const attentionDevices = overview?.devices.filter(device => ['offline', 'degraded', 'error'].includes(device.connectionState)).length ?? 0;
   const staleTelemetryDevices = overview?.devices.filter(device => device.telemetryFreshness === 'stale').length ?? 0;
+  const healthAlerts = overview ? buildNetworkHealthAlerts(overview.devices, overview.clients) : [];
 
   return <section className="space-y-5">
     <header>
@@ -193,6 +195,19 @@ export function NetworkWorkspaceView() {
       </section>}
       {!overview.devices.length && <p className="text-sm text-slate-500">No devices registered yet. No live router connection is implied.</p>}
     </div>}
+    {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h3 className="font-semibold">Network health alerts</h3><p className="text-xs text-slate-500">Derived from stored device status and last-seen observations · read only</p></div>
+        <span className="text-xs text-slate-500">{healthAlerts.length} item(s) need attention</span>
+      </div>
+      {healthAlerts.length ? <div className="mt-3 space-y-2">
+        {healthAlerts.map(alert => <article key={alert.id} className="flex items-start gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+          <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${alert.severity === "critical" ? "bg-red-500" : alert.severity === "warning" ? "bg-amber-500" : "bg-sky-500"}`} />
+          <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">{alert.subject}</p><span className="text-[10px] uppercase tracking-wide text-slate-500">{alert.severity}</span></div><p className="mt-1 text-sm text-slate-500">{alert.detail}</p><p className="mt-1 text-[11px] text-slate-500">{alert.observedAt ? `Last observation: ${new Date(alert.observedAt).toLocaleString()}` : "No valid observation time"} · Source: stored Supabase record</p></div>
+        </article>)}
+      </div> : <p className="mt-3 text-sm text-slate-500">No current attention flags in the stored network records.</p>}
+      <p className="mt-3 text-[11px] text-slate-500">These are freshness indicators, not active probes. They do not confirm current physical connectivity.</p>
+    </section>}
     {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h3 className="font-semibold">Client traffic intelligence</h3><p className="text-xs text-slate-500">Calculated from consecutive live cumulative counters · last 24 hours</p></div>
