@@ -29,6 +29,15 @@ begin
   if p_organization_id is null or p_site_id is null then
     raise exception 'invalid_ingestion_scope';
   end if;
+  if p_access_point_id is not null and not exists (
+    select 1 from public.skylink_network_devices d
+    where d.organization_id = p_organization_id
+      and d.site_id = p_site_id
+      and d.id = p_access_point_id
+  ) then
+    raise exception 'access_point_scope_mismatch';
+  end if;
+
   if p_observations is null or jsonb_typeof(p_observations) <> 'array'
      or jsonb_array_length(p_observations) > 500 then
     raise exception 'invalid_observation_batch';
