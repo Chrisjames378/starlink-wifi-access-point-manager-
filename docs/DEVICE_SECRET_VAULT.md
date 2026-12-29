@@ -2,7 +2,7 @@
 
 ## Status
 
-The AES-256-GCM encryption primitive, server-environment keyring loader, encrypted Supabase reader and database storage contract are implemented as development foundations. The migration is committed but **not applied**. No credential entry endpoint or physical router connection is enabled yet.
+The AES-256-GCM encryption primitive, server-environment keyring loader, encrypted Supabase reader, authorized storage service and database storage contract are implemented as development foundations. An authenticated credential setup endpoint is now present, but the migration is committed and **not applied**. No credentials have been entered and no physical router connection is enabled.
 
 ## Encryption contract
 
@@ -24,9 +24,11 @@ Recommended environment contract (not wired into the server yet):
 
 Generate keys in a trusted secret manager or offline secure environment; do not use a repository default or shared sample key.
 
-## Database contract
+## Database and HTTP contract
 
 skylink_device_secrets stores only ciphertext, nonce, authentication tag and key version. The service-role-only RPC atomically stores or rotates a credential reference, updates the device's opaque credential_ref, and records an audit event. RLS is enabled and browser roles have no table privileges.
+
+The authenticated route is POST /api/org/:organizationId/network/devices/:deviceId/credentials. It requires a Supabase-verified bearer session and network:manage membership, applies a bounded in-memory per-IP throttle (five attempts per 15 minutes), encrypts credentials before calling the service-role RPC, and returns only the opaque credential reference plus an unconfigured connection state. It never returns the submitted username or password. The throttle is process-local and must be replaced with shared rate limiting before production.
 
 ## Remaining work before router onboarding
 
