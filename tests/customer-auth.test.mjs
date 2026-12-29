@@ -60,4 +60,40 @@ describe('SkyLink customer session resolver', () => {
     await expect(resolveCustomerSession('token with spaces', config, async () => new Response('{}')))
       .resolves.toBeNull();
   });
+
+  test('signs in with the publishable key and returns only validated session fields', async () => {
+    let request;
+    const fetcher = async (url, init) => {
+      request = { url: String(url), init };
+      return new Response(JSON.stringify({
+        access_token: 'a'.repeat(40), refresh_token: 'r'.repeat(40), expires_in: 3600,
+        token_type: 'bearer', user: { id: userId, email: 'customer@example.com', app_metadata: { role: 'service_role' } },
+      }), { status: 200 });
+    };
+    const result = await signInCustomerWithPassword(' Customer@Example.com ', 'strong-password', config, fetcher);
+    expect(request.url).toBe('https://example.supabase.co/auth/v1/token?grant_type=password');
+    expect(new Headers(request.init.headers).get('apikey')).toBe(config.publishableKey);
+    expect(new Headers(request.init.headers).get('Authorization')).toBeNull();
+    expect(JSON.parse(request.init.body)).toEqual({ email: 'customer@example.com', password: 'strong-password' });
+    expect(result).toEqual({
+      accessToken: 'a'.repeat(40), refreshToken: 'r'.repeat(40), expiresIn: 3600,
+      tokenType: 'bearer', user: { id: userId, email: 'customer@example.com' },
+    });
+  });
+
+  test('normalizes invalid credentials and rejects malformed provider sessions', async () => {
+    await expect(signInCustomerWithPassword('customer@example.com', 'strong-password', config,
+      async () => new Response('{}', { status: 400 }))).rejects.toThrow('customer_auth_invalid_credentials');
+    await expect(signInCustomerWithPassword('customer@example.com', 'strong-password', config,
+      async () => new Response(JSON.stringify({ access_token: 'short' }), { status: 200 }))).rejects.toThrow('customer_auth_invalid_provider_response');
+  });
+
+  test('rejects invalid sign-in input before calling Supabase', async () => {
+    let calls = 0;
+    await expect(signInCustomerWithPassword('not-an-email', 'short', config, async () => {
+      calls += 1; return new Response('{}');
+    })).rejects.toThrow('customer_auth_invalid_input');
+    expect(calls).toBe(0);
+  });
+
 });
