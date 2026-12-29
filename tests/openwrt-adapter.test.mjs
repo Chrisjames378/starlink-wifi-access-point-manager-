@@ -52,6 +52,27 @@ describe('OpenWrt read-only adapter', () => {
       .toMatchObject({ accepted: false, executed: false, code: 'unsupported' });
   });
 
+  test('passes cancellation through to the OpenWrt transport', async () => {
+    const controller = new AbortController();
+    let transportAborted = false;
+    const adapter = createOpenWrtAdapter({
+      baseUrl: 'https://router.example',
+      username: 'admin',
+      password: 'secret',
+      fetcher: async (_url, init) => new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => {
+          transportAborted = true;
+          reject(init.signal.reason);
+        }, { once: true });
+      }),
+    });
+    const pending = adapter.health({ ...context, signal: controller.signal });
+    controller.abort();
+    const result = await pending;
+    expect(transportAborted).toBe(true);
+    expect(result.state).toBe('error');
+  });
+
   test('does not expose provider error details in health output', async () => {
     const adapter = createOpenWrtAdapter({
       baseUrl: 'https://router.example', username: 'admin', password: 'secret',
