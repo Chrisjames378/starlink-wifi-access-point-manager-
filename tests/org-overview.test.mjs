@@ -32,7 +32,7 @@ describe('organization network overview', () => {
     const result = await getOrganizationNetworkOverview(session, organizationId, config, fetcher);
     expect(result.sites).toHaveLength(1);
     expect(result.devices).toHaveLength(1);
-    expect(requested).toHaveLength(2);
+    expect(requested).toHaveLength(3);
     expect(requested.every((url) => url.includes('organization_id=eq.'))).toBe(true);
   });
 
