@@ -73,6 +73,8 @@ export interface AdapterContext {
   // Credentials are resolved by the server-side secret manager, never from browser input.
   credentialRef?: string;
   timeoutMs: number;
+  // Optional cancellation signal for bounded probes and caller disconnects.
+  signal?: AbortSignal;
 }
 
 export type NetworkCommand =
