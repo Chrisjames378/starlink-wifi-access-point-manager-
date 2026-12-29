@@ -20,6 +20,7 @@ describe('atomic organization device registration', () => {
     expect(request.url).toContain('/rpc/skylink_register_network_device');
     expect(request.init.cache).toBe('no-store');
     expect(request.init.redirect).toBe('error');
+    expect(request.init.credentials).toBe('omit');
     expect(request.body.p_organization_id).toBe(organizationId);
     expect(request.body.p_actor_user_id).toBe(session('operator').user.id);
     expect(request.body.p_request_id).toBe(requestId);
@@ -47,6 +48,14 @@ describe('atomic organization device registration', () => {
     const result = await registerOrganizationDevice(session('admin'), input, requestId, { ...config, serviceRoleKey: '' }, async () => new Response('{}'));
     expect(result).toEqual({ ok: false, reason: 'not_configured' });
   });
+  test('rejects unsafe Supabase URL components before sending credentials', async () => {
+    let called = false;
+    const result = await registerOrganizationDevice(session('admin'), input, requestId,
+      { ...config, supabaseUrl: 'https://user:pass@skylink-test.supabase.co/?token=x' },
+      async () => { called = true; return new Response('{}'); });
+    expect(result).toEqual({ ok: false, reason: 'not_configured' });
+    expect(called).toBe(false);
+  });
   test('normalizes provider failures and malformed results', async () => {
     expect(await registerOrganizationDevice(session('admin'), input, requestId, config, async () => { throw new Error('provider secret'); }))
       .toEqual({ ok: false, reason: 'database_unavailable' });
@@ -54,5 +63,8 @@ describe('atomic organization device registration', () => {
       .toEqual({ ok: false, reason: 'invalid_database_response' });
     expect(await registerOrganizationDevice(session('admin'), input, requestId, config, async () => new Response(JSON.stringify({ device_id: 'bad', created: true }))))
       .toEqual({ ok: false, reason: 'invalid_database_response' });
+    expect(await registerOrganizationDevice(session('admin'), input, requestId, config, async () =>
+      new Response(JSON.stringify({ message: 'registration_idempotency_key_reused' }), { status: 400 })))
+      .toEqual({ ok: false, reason: 'idempotency_conflict' });
   });
 });
