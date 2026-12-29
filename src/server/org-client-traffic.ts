@@ -11,6 +11,7 @@ export interface ClientTrafficSummary {
   sendBytesPerSecond: number | null;
   intervalSeconds: number | null;
   counterResets: number;
+  hourlyTrend: { hour: string; receivedBytes: number; sentBytes: number; intervals: number }[];
   source: 'live';
 }
 
@@ -48,6 +49,7 @@ export function summarizeClientTraffic(samples: TrafficSample[]): ClientTrafficS
     let latestIntervalSeconds: number | null = null;
     let latestReceiveRate: number | null = null;
     let latestSendRate: number | null = null;
+    const hourly = new Map<string, { receivedBytes: number; sentBytes: number; intervals: number }>();
     for (let index = 1; index < rows.length; index++) {
       const previous = rows[index - 1];
       const current = rows[index];
@@ -66,6 +68,12 @@ export function summarizeClientTraffic(samples: TrafficSample[]): ClientTrafficS
       const txDelta = current.tx_bytes - previous.tx_bytes;
       receivedBytes += rxDelta;
       sentBytes += txDelta;
+      const bucketTime = new Date(Math.floor(Date.parse(current.observed_at) / 3_600_000) * 3_600_000).toISOString();
+      const bucket = hourly.get(bucketTime) ?? { receivedBytes: 0, sentBytes: 0, intervals: 0 };
+      bucket.receivedBytes += rxDelta;
+      bucket.sentBytes += txDelta;
+      bucket.intervals++;
+      hourly.set(bucketTime, bucket);
       latestReceiveRate = rxDelta / seconds;
       latestSendRate = txDelta / seconds;
       latestIntervalSeconds = seconds;
@@ -77,7 +85,10 @@ export function summarizeClientTraffic(samples: TrafficSample[]): ClientTrafficS
       receiveBytesPerSecond: latestReceiveRate,
       sendBytesPerSecond: latestSendRate,
       intervalSeconds: latestIntervalSeconds,
-      counterResets, source: 'live',
+      counterResets,
+      hourlyTrend: [...hourly.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-24)
+        .map(([hour, values]) => ({ hour, ...values })),
+      source: 'live',
     });
   }
   return summaries.sort((a, b) => Date.parse(b.latestObservedAt) - Date.parse(a.latestObservedAt));
