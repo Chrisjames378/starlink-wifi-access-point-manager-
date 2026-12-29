@@ -96,8 +96,8 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
   if (typeof config.username !== 'string' || typeof config.password !== 'string'
     || !config.username.trim() || !config.password
     || config.username.length > 128 || config.password.length > 256
-    || /[\\u0000-\\u001f\\u007f]/.test(config.username)
-    || /[\\u0000-\\u001f\\u007f]/.test(config.password)) {
+    || /[\u0000-\u001f\u007f]/.test(config.username)
+    || /[\u0000-\u001f\u007f]/.test(config.password)) {
     throw new Error('OpenWrt credentials are missing or invalid.');
   }
   const fetcher = config.fetcher ?? fetch;
