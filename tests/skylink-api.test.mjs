@@ -25,7 +25,7 @@ describe('SkyLink browser API client', () => {
     const api = createSkyLinkApi({
       fetcher: async (url) => {
         requestedUrl = String(url);
-        return new Response(JSON.stringify({ organizationId, sites: [], devices: [], source: 'supabase' }), { status: 200 });
+        return new Response(JSON.stringify({ organizationId, sites: [], devices: [], clients: [], source: 'supabase' }), { status: 200 });
       },
     });
     const result = await api.getNetworkOverview(organizationId.toUpperCase(), 'valid-token');
