@@ -30,7 +30,7 @@ describe('AES-256-GCM device credential vault primitives', () => {
   });
   test('rejects a wrong key and a modified authentication tag', () => {
     const encrypted = encryptDeviceSecret(payload, binding, keyring);
-    expect(() => decryptDeviceSecret(encrypted, binding, { activeVersion: 'v2', keys: keyring.keys })).toThrow();
+    expect(() => decryptDeviceSecret(encrypted, binding, { activeVersion: 'v1', keys: { v1: Buffer.alloc(32, 99) } })).toThrow();
     expect(() => decryptDeviceSecret({ ...encrypted, authTag: Buffer.alloc(16).toString('base64') }, binding, keyring)).toThrow();
   });
   test('supports key rotation while retaining old decryption keys', () => {
