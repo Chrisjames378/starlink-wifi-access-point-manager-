@@ -99,6 +99,7 @@ import { BatchVoucherPrintModal } from './components/BatchVoucherPrintModal';
 import { NzOrbitalMap, SAT_COLORS } from './components/NzOrbitalMap';
 import { OperationsManualView } from './components/OperationsManualView';
 import { NetworkWorkspaceView } from './components/NetworkWorkspaceView';
+import { PasswordResetView } from './components/PasswordResetView';
 import { PayPalSubscriptionsPanel } from './components/PayPalSubscriptionsPanel';
 import { QrVoucherModal } from './components/QrVoucherModal';
 import { SatelliteSearchModal } from './components/SatelliteSearchModal';
@@ -1255,6 +1256,8 @@ export default function App() {
   ];
 
   const currentWeatherLabel = weather ? decodeWmoWeatherCode(weather.current.weatherCode).label : null;
+
+  if (window.location.pathname === '/reset-password') return <PasswordResetView />;
 
   return (
     <div className="min-h-screen bg-slate-50 pb-20 text-slate-900 md:pb-8 dark:bg-[#06090F] dark:text-slate-100">
