@@ -3,6 +3,7 @@ export type AppTab =
   | 'satellites'
   | 'agents'
   | 'network'
+  | 'workspace'
   | 'vouchers'
   | 'payments'
   | 'qos'
