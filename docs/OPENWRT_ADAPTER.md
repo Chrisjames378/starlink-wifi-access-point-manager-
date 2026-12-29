@@ -27,3 +27,6 @@ The adapter advertises health, inventory, wireless and client read capabilities 
 - Keep router management interfaces on a protected management network. Do not expose them publicly.
 - RPC requests are bounded by timeout and can be cancelled by the caller.
 - Mocked transport tests do not prove that a physical router is connected.
+
+
+Credential validation also rejects ASCII control characters in both username and password (not just escaped text), with automated tests using actual newline characters. Adapter behavior is still validated against a mocked ubus transport; a physical OpenWrt router has not yet been tested.
