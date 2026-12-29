@@ -157,3 +157,86 @@ export async function signInCustomerWithPassword(
     user: { id: userData.id as string, email: typeof userData.email === 'string' ? userData.email.slice(0, 254) : null },
   };
 }
+
+
+export async function refreshCustomerSession(
+  refreshToken: string,
+  config: Pick<CustomerAuthConfig, 'supabaseUrl' | 'publishableKey'>,
+  fetcher: typeof fetch = fetch,
+): Promise<CustomerPasswordSession> {
+  if (typeof refreshToken !== 'string' || refreshToken.length < 10 || refreshToken.length > 8192 || /\\s/.test(refreshToken)) {
+    throw new Error('customer_auth_invalid_refresh_token');
+  }
+  if (!config.supabaseUrl || !config.publishableKey) throw new Error('customer_auth_not_configured');
+  let baseUrl: string;
+  try {
+    const parsed = new URL(config.supabaseUrl);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') throw new Error('invalid_supabase_url');
+    baseUrl = parsed.toString().replace(/\\/$/, '');
+  } catch {
+    throw new Error('invalid_supabase_url');
+  }
+  let response: Response;
+  try {
+    response = await fetcher(`${baseUrl}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: { apikey: config.publishableKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw new Error('customer_auth_provider_unavailable');
+  }
+  if (response.status === 400 || response.status === 401) throw new Error('customer_auth_invalid_refresh_token');
+  if (!response.ok) throw new Error('customer_auth_provider_unavailable');
+  let payload: unknown;
+  try { payload = await response.json(); } catch { throw new Error('customer_auth_invalid_provider_response'); }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('customer_auth_invalid_provider_response');
+  const data = payload as Record<string, unknown>;
+  const user = data.user;
+  if (typeof data.access_token !== 'string' || data.access_token.length < 20 || data.access_token.length > 8192 ||
+      typeof data.refresh_token !== 'string' || data.refresh_token.length < 10 || data.refresh_token.length > 8192 ||
+      typeof data.expires_in !== 'number' || !Number.isFinite(data.expires_in) || data.expires_in <= 0 ||
+      data.token_type !== 'bearer' || !user || typeof user !== 'object' || Array.isArray(user) ||
+      typeof (user as Record<string, unknown>).id !== 'string' ||
+      !UUID_PATTERN.test((user as Record<string, unknown>).id as string)) {
+    throw new Error('customer_auth_invalid_provider_response');
+  }
+  const userData = user as Record<string, unknown>;
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresIn: Math.min(Math.floor(data.expires_in), 86400),
+    tokenType: 'bearer',
+    user: { id: userData.id as string, email: typeof userData.email === 'string' ? userData.email.slice(0, 254) : null },
+  };
+}
+
+export async function revokeCustomerSession(
+  accessToken: string,
+  config: Pick<CustomerAuthConfig, 'supabaseUrl' | 'publishableKey'>,
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
+  if (!accessToken || accessToken.length > 8192 || /\\s/.test(accessToken)) throw new Error('customer_auth_invalid_access_token');
+  if (!config.supabaseUrl || !config.publishableKey) throw new Error('customer_auth_not_configured');
+  let baseUrl: string;
+  try {
+    const parsed = new URL(config.supabaseUrl);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') throw new Error('invalid_supabase_url');
+    baseUrl = parsed.toString().replace(/\\/$/, '');
+  } catch {
+    throw new Error('invalid_supabase_url');
+  }
+  let response: Response;
+  try {
+    response = await fetcher(`${baseUrl}/auth/v1/logout`, {
+      method: 'POST',
+      headers: { apikey: config.publishableKey, Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw new Error('customer_auth_provider_unavailable');
+  }
+  if (response.status === 401 || response.status === 403) throw new Error('customer_auth_invalid_access_token');
+  if (!response.ok) throw new Error('customer_auth_provider_unavailable');
+}
