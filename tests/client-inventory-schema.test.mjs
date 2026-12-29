@@ -19,6 +19,7 @@ describe('SkyLink connected-client schema security', () => {
   test('enables RLS and denies browser-side writes', () => {
     expect(schema).toContain('alter table public.skylink_network_clients enable row level security;');
     expect(schema).toContain('on public.skylink_network_clients for select to authenticated');
+    expect(schema).toContain("m.role in ('owner','admin','operator','viewer')");
     expect(schema).toContain('revoke insert, update, delete on public.skylink_network_clients from anon, authenticated;');
   });
 });
