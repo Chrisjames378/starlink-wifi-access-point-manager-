@@ -8,11 +8,7 @@ export interface AdapterHealthCheckOptions {
   now?: () => Date;
 }
 
-/**
- * Executes a bounded health probe and normalizes failures.
- * The adapter's declared telemetry source is preserved; failures are never
- * presented as live measurements.
- */
+/** Executes a bounded, cancellable health probe and normalizes failures. */
 export async function checkAdapterHealth(
   adapter: Pick<NetworkAdapter, 'health'>,
   context: AdapterContext,
@@ -20,13 +16,25 @@ export async function checkAdapterHealth(
 ): Promise<AdapterHealth> {
   const timeoutMs = Math.max(250, Math.min(options.timeoutMs ?? context.timeoutMs, 15_000));
   const now = options.now ?? (() => new Date());
+  const controller = new AbortController();
+  const signal = context.signal
+    ? AbortSignal.any([context.signal, controller.signal])
+    : controller.signal;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
 
   try {
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('adapter_health_timeout')), timeoutMs);
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort(new Error('adapter_health_timeout'));
+        reject(new Error('adapter_health_timeout'));
+      }, timeoutMs);
     });
-    const result = await Promise.race([adapter.health(context), timeout]);
+    const result = await Promise.race([
+      adapter.health({ ...context, signal }),
+      timeout,
+    ]);
     if (!result || !STATES.has(result.state) || !SOURCES.has(result.source)
       || typeof result.checkedAt !== 'string' || !Number.isFinite(Date.parse(result.checkedAt))
       || (result.latencyMs !== undefined && (!Number.isFinite(result.latencyMs) || result.latencyMs < 0 || result.latencyMs > 120_000))) {
@@ -44,8 +52,7 @@ export async function checkAdapterHealth(
       ...(typeof result.message === 'string' ? { message: result.message.slice(0, 240) } : {}),
       source: result.source,
     };
-  } catch (error) {
-    const timedOut = error instanceof Error && error.message === 'adapter_health_timeout';
+  } catch {
     return {
       state: 'error',
       checkedAt: now().toISOString(),
