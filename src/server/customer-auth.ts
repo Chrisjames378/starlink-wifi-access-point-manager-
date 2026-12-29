@@ -106,7 +106,7 @@ export async function signInCustomerWithPassword(
   fetcher: typeof fetch = fetch,
 ): Promise<CustomerPasswordSession> {
   const normalizedEmail = email.trim().toLowerCase();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail) ||
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
       normalizedEmail.length > 254 || password.length < 8 || password.length > 1024) {
     throw new Error('customer_auth_invalid_input');
   }
