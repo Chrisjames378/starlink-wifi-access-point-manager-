@@ -38,6 +38,13 @@ export function NetworkWorkspaceView() {
   const [registrationName, setRegistrationName] = useState('');
   const [registrationModel, setRegistrationModel] = useState('');
   const [registrationMessage, setRegistrationMessage] = useState('');
+  const [credentialDeviceId, setCredentialDeviceId] = useState('');
+  const [routerBaseUrl, setRouterBaseUrl] = useState('');
+  const [routerUsername, setRouterUsername] = useState('');
+  const [routerPassword, setRouterPassword] = useState('');
+  const [credentialMessage, setCredentialMessage] = useState('');
+  const [testingDeviceId, setTestingDeviceId] = useState('');
+  const [connectionResults, setConnectionResults] = useState<Record<string, { state: string; checkedAt: string; latencyMs: number | null; deviceName: string | null; model: string | null; connectedClientCount: number | null; clientsRead: boolean; source: 'live' } | { error: string }>>({});
 
   async function requestRecovery() {
     setBusy(true); setError(''); setRecoveryMessage('');
@@ -127,10 +134,39 @@ export function NetworkWorkspaceView() {
     } catch (cause) { setError(cause instanceof SkyLinkApiError ? cause.message : 'Device registration could not be completed.'); }
     finally { setBusy(false); }
   }
+  async function saveOpenWrtCredentials() {
+    if (!session || !organizationId || !credentialDeviceId || !access?.capabilities.includes('network:manage')) return;
+    setBusy(true); setError(''); setCredentialMessage('');
+    try {
+      const result = await api.saveOpenWrtCredentials(organizationId, credentialDeviceId, token, {
+        baseUrl: routerBaseUrl, username: routerUsername, password: routerPassword,
+      });
+      setRouterPassword('');
+      setCredentialMessage(result.rotated ? 'Router credentials were securely rotated. Connection state remains unverified.' : 'Router credentials were encrypted and stored. The router has not been contacted yet.');
+    } catch (cause) {
+      setError(cause instanceof SkyLinkApiError ? cause.message : 'Router credentials could not be saved.');
+    } finally { setBusy(false); }
+  }
+
+  async function testOpenWrtConnection(deviceId: string) {
+    if (!organizationId || !token || !access?.capabilities.includes('network:manage')) return;
+    setTestingDeviceId(deviceId);
+    setConnectionResults(previous => ({ ...previous, [deviceId]: undefined as never }));
+    try {
+      const result = await api.testNetworkDeviceConnection(organizationId, deviceId, token);
+      setConnectionResults(previous => ({ ...previous, [deviceId]: result }));
+    } catch (cause) {
+      setConnectionResults(previous => ({
+        ...previous,
+        [deviceId]: { error: cause instanceof SkyLinkApiError ? cause.message : 'The router connection test failed.' },
+      }));
+    } finally { setTestingDeviceId(''); }
+  }
+
   async function disconnect() {
     const activeToken = token;
     setToken(''); setRefreshToken(''); setExpiresAt(0); setEmail(''); setPassword('');
-    setSession(null); setOrganizationId(''); setOverview(null); setTraffic([]); setAccess(null); setError(''); setShowMacAddresses(false); setRegistrationSiteId(''); setRegistrationMessage('');
+    setSession(null); setOrganizationId(''); setOverview(null); setTraffic([]); setAccess(null); setError(''); setShowMacAddresses(false); setRegistrationSiteId(''); setRegistrationMessage(''); setCredentialDeviceId(''); setRouterBaseUrl(''); setRouterUsername(''); setRouterPassword(''); setCredentialMessage(''); setConnectionResults({});
     if (activeToken) {
       try { await api.signOutCustomer(activeToken); }
       catch { setError('Disconnected locally, but the server could not confirm session revocation.'); }
@@ -164,7 +200,7 @@ export function NetworkWorkspaceView() {
       </div>
       {session && session.memberships.length > 0 && <div className="mt-4">
         <label className="block text-xs font-medium">Organization</label>
-        <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setAccess(null);setOverview(null);setTraffic([]);setRegistrationSiteId('');setRegistrationMessage('');}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
+        <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setAccess(null);setOverview(null);setTraffic([]);setRegistrationSiteId('');setRegistrationMessage('');setCredentialDeviceId('');setRouterBaseUrl('');setRouterUsername('');setRouterPassword('');setCredentialMessage('');setConnectionResults({});}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
           {session.memberships.map(m => <option key={m.organizationId} value={m.organizationId}>{m.organizationId} · {m.role}</option>)}
         </select>
         {access && <p className="mt-2 text-xs text-slate-500">Verified role: {access.role} · {access.capabilities.length} capabilities</p>}
@@ -213,6 +249,17 @@ export function NetworkWorkspaceView() {
               <p className="mt-1 text-xs text-slate-500">{device.vendor} · {device.model ?? 'Model not supplied'} · {device.managementMode.replace('_', ' ')}</p>
               <p className="mt-1 text-xs text-slate-500">Last seen: {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : 'Not yet recorded'} · Telemetry: <span className={device.telemetryFreshness === 'recent' ? 'text-emerald-600' : device.telemetryFreshness === 'stale' ? 'text-amber-600' : 'text-slate-500'}>{device.telemetryFreshness === 'recent' ? 'recent (15 min)' : device.telemetryFreshness === 'stale' ? 'stale' : 'unknown'}</span> · Updated: {new Date(device.updatedAt).toLocaleString()}</p>
               {device.capabilities.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{device.capabilities.map(capability => <span key={capability} className="rounded bg-slate-100 px-2 py-1 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{capability}</span>)}</div>}
+              {device.vendor === 'openwrt' && access?.capabilities.includes('network:manage') && <div className="mt-3">
+                <button type="button" disabled={testingDeviceId === device.id} onClick={() => testOpenWrtConnection(device.id)} className="rounded-lg border border-sky-500/50 px-3 py-2 text-xs font-semibold text-sky-600 disabled:opacity-50 dark:text-sky-400">{testingDeviceId === device.id ? 'Testing read-only connection…' : 'Test OpenWrt connection'}</button>
+                {connectionResults[device.id] && ('error' in connectionResults[device.id]
+                  ? <p role="alert" className="mt-2 text-xs text-amber-600">{connectionResults[device.id].error}</p>
+                  : <div role="status" className="mt-2 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800">
+                      <p className="font-semibold">{connectionResults[device.id].state.toUpperCase()} · live probe</p>
+                      <p className="mt-1 text-slate-500">{connectionResults[device.id].deviceName ?? device.displayName}{connectionResults[device.id].model ? ` · ${connectionResults[device.id].model}` : ''}</p>
+                      <p className="mt-1 text-slate-500">Latency: {connectionResults[device.id].latencyMs === null ? 'unavailable' : `${connectionResults[device.id].latencyMs} ms`} · Connected clients: {connectionResults[device.id].connectedClientCount === null ? 'not read' : connectionResults[device.id].connectedClientCount} · Client inventory: {connectionResults[device.id].clientsRead ? 'read successfully' : 'not available'}</p>
+                      <p className="mt-1 text-slate-500">Checked: {new Date(connectionResults[device.id].checkedAt).toLocaleString()}</p>
+                    </div>)}
+              </div>}
             </article>)}
           </div> : <p className="mt-3 text-sm text-slate-500">No devices registered at this site.</p>}
         </section>;
@@ -235,6 +282,18 @@ export function NetworkWorkspaceView() {
       </div> : <p className="mt-3 text-sm text-amber-600">Create a site before registering a device.</p>}
       <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" disabled={busy || !overview.sites.length || !registrationName.trim() || registrationName.length > 120 || registrationModel.length > 120} onClick={registerDevice} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Registering…' : 'Register read-only device'}</button><span className="text-xs text-slate-500">New devices start unconfigured with no control capabilities.</span></div>
       {registrationMessage && <p role="status" className="mt-3 text-sm text-emerald-600">{registrationMessage}</p>}
+    </section>}
+    {overview && access?.capabilities.includes('network:manage') && overview.devices.some(device => device.vendor === 'openwrt') && <section className="rounded-xl border border-sky-500/30 bg-white p-4 dark:bg-[#0D131F]">
+      <div className="flex items-center gap-2"><LockKeyhole className="h-4 w-4 text-sky-500"/><h3 className="font-semibold">Secure OpenWrt credentials</h3></div>
+      <p className="mt-1 text-xs text-slate-500">Credentials are sent over HTTPS and encrypted by the server before storage. They are never saved in browser storage. Saving credentials does not connect to or change router settings.</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-medium">OpenWrt device<select value={credentialDeviceId || overview.devices.find(device => device.vendor === 'openwrt')?.id || ''} onChange={e => setCredentialDeviceId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">{overview.devices.filter(device => device.vendor === 'openwrt').map(device => <option key={device.id} value={device.id}>{device.displayName}</option>)}</select></label>
+        <label className="text-xs font-medium">HTTPS router address<input value={routerBaseUrl} onChange={e => setRouterBaseUrl(e.target.value)} placeholder="https://router.example" autoComplete="url" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"/></label>
+        <label className="text-xs font-medium">Router username<input value={routerUsername} onChange={e => setRouterUsername(e.target.value)} maxLength={128} autoComplete="username" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"/></label>
+        <label className="text-xs font-medium">Router password<input type="password" value={routerPassword} onChange={e => setRouterPassword(e.target.value)} maxLength={256} autoComplete="new-password" className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"/></label>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" disabled={busy || !routerBaseUrl.trim() || !routerUsername.trim() || !routerPassword || !credentialDeviceId} onClick={saveOpenWrtCredentials} className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Encrypting and saving…' : 'Save encrypted credentials'}</button><span className="text-xs text-slate-500">Read-only connection checks only · no router configuration commands</span></div>
+      {credentialMessage && <p role="status" className="mt-3 text-sm text-emerald-600">{credentialMessage}</p>}
     </section>}
     {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
       <div className="flex flex-wrap items-center justify-between gap-2">
