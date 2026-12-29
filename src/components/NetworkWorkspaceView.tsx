@@ -44,7 +44,7 @@ export function NetworkWorkspaceView() {
   const [routerPassword, setRouterPassword] = useState('');
   const [credentialMessage, setCredentialMessage] = useState('');
   const [testingDeviceId, setTestingDeviceId] = useState('');
-  const [connectionResults, setConnectionResults] = useState<Record<string, { state: 'online' | 'offline' | 'degraded' | 'error'; checkedAt: string; latencyMs: number | null; deviceName: string | null; model: string | null; connectedClientCount: number | null; clientsRead: boolean; source: 'live' } | { error: string } | undefined>>({});
+  const [connectionResults, setConnectionResults] = useState<Record<string, { error?: string; state?: 'online' | 'offline' | 'degraded' | 'error'; checkedAt?: string; latencyMs?: number | null; deviceName?: string | null; model?: string | null; connectedClientCount?: number | null; clientsRead?: boolean; source?: 'live' } | undefined>>({});
 
   async function requestRecovery() {
     setBusy(true); setError(''); setRecoveryMessage('');
@@ -253,13 +253,13 @@ export function NetworkWorkspaceView() {
               {device.capabilities.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{device.capabilities.map(capability => <span key={capability} className="rounded bg-slate-100 px-2 py-1 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{capability}</span>)}</div>}
               {device.vendor === 'openwrt' && device.managementMode === 'read_only' && access?.capabilities.includes('network:manage') && <div className="mt-3">
                 <button type="button" disabled={testingDeviceId === device.id} onClick={() => testOpenWrtConnection(device.id)} className="rounded-lg border border-sky-500/50 px-3 py-2 text-xs font-semibold text-sky-600 disabled:opacity-50 dark:text-sky-400">{testingDeviceId === device.id ? 'Testing read-only connection…' : 'Test OpenWrt connection'}</button>
-                {connectionResults[device.id] && ('error' in connectionResults[device.id]
-                  ? <p role="alert" className="mt-2 text-xs text-amber-600">{connectionResults[device.id].error}</p>
+                {connectionResults[device.id] && (connectionResults[device.id]?.error
+                  ? <p role="alert" className="mt-2 text-xs text-amber-600">{connectionResults[device.id]?.error}</p>
                   : <div role="status" className="mt-2 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800">
-                      <p className="font-semibold">{connectionResults[device.id].state.toUpperCase()} · live probe</p>
-                      <p className="mt-1 text-slate-500">{connectionResults[device.id].deviceName ?? device.displayName}{connectionResults[device.id].model ? ` · ${connectionResults[device.id].model}` : ''}</p>
-                      <p className="mt-1 text-slate-500">Latency: {connectionResults[device.id].latencyMs === null ? 'unavailable' : `${connectionResults[device.id].latencyMs} ms`} · Connected clients: {connectionResults[device.id].connectedClientCount === null ? 'not read' : connectionResults[device.id].connectedClientCount} · Client inventory: {connectionResults[device.id].clientsRead ? 'read successfully' : 'not available'}</p>
-                      <p className="mt-1 text-slate-500">Checked: {new Date(connectionResults[device.id].checkedAt).toLocaleString()}</p>
+                      <p className="font-semibold">{(connectionResults[device.id]?.state ?? 'unknown').toUpperCase()} · live probe</p>
+                      <p className="mt-1 text-slate-500">{connectionResults[device.id]?.deviceName ?? device.displayName}{connectionResults[device.id]?.model ? ` · ${connectionResults[device.id]?.model}` : ''}</p>
+                      <p className="mt-1 text-slate-500">Latency: {connectionResults[device.id]?.latencyMs == null ? 'unavailable' : `${connectionResults[device.id]?.latencyMs} ms`} · Connected clients: {connectionResults[device.id]?.connectedClientCount == null ? 'not read' : connectionResults[device.id]?.connectedClientCount} · Client inventory: {connectionResults[device.id]?.clientsRead ? 'read successfully' : 'not available'}</p>
+                      <p className="mt-1 text-slate-500">Checked: {new Date(connectionResults[device.id]?.checkedAt ?? '').toLocaleString()}</p>
                     </div>)}
               </div>}
             </article>)}
