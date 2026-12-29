@@ -1,8 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Activity, LockKeyhole, RefreshCw, Server, ShieldCheck } from 'lucide-react';
-import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview, type SkyLinkOrganizationAccess } from '../client/skylink-api';
+import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview, type SkyLinkOrganizationAccess, type SkyLinkClientTrafficSummary } from '../client/skylink-api';
 
 const api = createSkyLinkApi();
+
+function formatBytes(value: number): string {
+  if (value < 1024) return `${value} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let amount = value / 1024;
+  let index = 0;
+  while (amount >= 1024 && index < units.length - 1) { amount /= 1024; index++; }
+  return `${amount.toFixed(1)} ${units[index]}`;
+}
+function formatRate(value: number | null): string { return value === null ? 'Awaiting another sample' : `${formatBytes(value)}/s`; }
 
 export function NetworkWorkspaceView() {
   const [email, setEmail] = useState('');
@@ -13,6 +23,7 @@ export function NetworkWorkspaceView() {
   const [session, setSession] = useState<SkyLinkCustomerSession | null>(null);
   const [organizationId, setOrganizationId] = useState('');
   const [overview, setOverview] = useState<SkyLinkNetworkOverview | null>(null);
+  const [traffic, setTraffic] = useState<SkyLinkClientTrafficSummary[]>([]);
   const [access, setAccess] = useState<SkyLinkOrganizationAccess | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -29,7 +40,7 @@ export function NetworkWorkspaceView() {
   }
 
   async function connect() {
-    setBusy(true); setError(''); setOverview(null); setAccess(null); setSession(null); setOrganizationId('');
+    setBusy(true); setError(''); setOverview(null); setTraffic([]); setTraffic([]); setAccess(null); setSession(null); setOrganizationId('');
     try {
       const credentials = await api.signInCustomer(email, password);
       setToken(credentials.accessToken);
@@ -61,7 +72,7 @@ export function NetworkWorkspaceView() {
         setExpiresAt(Date.now() + next.expiresIn * 1000);
       } catch {
         setToken(''); setRefreshToken(''); setExpiresAt(0);
-        setSession(null); setOrganizationId(''); setOverview(null); setAccess(null);
+        setSession(null); setOrganizationId(''); setOverview(null); setTraffic([]); setAccess(null);
         setError('Your session expired or could not be refreshed. Please sign in again.');
       }
     }, delay);
@@ -79,8 +90,9 @@ export function NetworkWorkspaceView() {
         setError('Your organization role does not include network read access.');
         return;
       }
-      const result = await api.getNetworkOverview(organizationId, token);
+      const [result, trafficResult] = await Promise.all([api.getNetworkOverview(organizationId, token), api.getClientTraffic(organizationId, token)]);
       setOverview(result);
+      setTraffic(trafficResult);
     } catch (cause) {
       setError(cause instanceof SkyLinkApiError ? cause.message : 'Network data could not be loaded.');
     } finally { setBusy(false); }
@@ -89,7 +101,7 @@ export function NetworkWorkspaceView() {
   async function disconnect() {
     const activeToken = token;
     setToken(''); setRefreshToken(''); setExpiresAt(0); setEmail(''); setPassword('');
-    setSession(null); setOrganizationId(''); setOverview(null); setAccess(null); setError('');
+    setSession(null); setOrganizationId(''); setOverview(null); setTraffic([]); setAccess(null); setError('');
     if (activeToken) {
       try { await api.signOutCustomer(activeToken); }
       catch { setError('Disconnected locally, but the server could not confirm session revocation.'); }
@@ -121,7 +133,7 @@ export function NetworkWorkspaceView() {
       </div>
       {session && session.memberships.length > 0 && <div className="mt-4">
         <label className="block text-xs font-medium">Organization</label>
-        <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setAccess(null);setOverview(null);}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
+        <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setAccess(null);setOverview(null);setTraffic([]);}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
           {session.memberships.map(m => <option key={m.organizationId} value={m.organizationId}>{m.organizationId} · {m.role}</option>)}
         </select>
         {access && <p className="mt-2 text-xs text-slate-500">Verified role: {access.role} · {access.capabilities.length} capabilities</p>}
@@ -181,6 +193,25 @@ export function NetworkWorkspaceView() {
       </section>}
       {!overview.devices.length && <p className="text-sm text-slate-500">No devices registered yet. No live router connection is implied.</p>}
     </div>}
+    {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h3 className="font-semibold">Client traffic intelligence</h3><p className="text-xs text-slate-500">Calculated from consecutive live cumulative counters · last 24 hours</p></div>
+        <span className="text-xs text-slate-500">{traffic.length} client(s) with traffic samples</span>
+      </div>
+      {traffic.length ? <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+        {traffic.map(item => {
+          const client = overview.clients.find(entry => entry.id === item.clientId);
+          return <article key={item.clientId} className="py-3 first:pt-0 last:pb-0">
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{client?.hostname ?? "Client record"}</p><span className="text-xs text-slate-500">{item.samples} live samples</span></div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900/60"><p className="text-xs text-slate-500">Download rate</p><p className="mt-1 text-lg font-semibold">{formatRate(item.receiveBytesPerSecond)}</p><p className="text-xs text-slate-500">{formatBytes(item.receivedBytes)} observed</p></div>
+              <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900/60"><p className="text-xs text-slate-500">Upload rate</p><p className="mt-1 text-lg font-semibold">{formatRate(item.sendBytesPerSecond)}</p><p className="text-xs text-slate-500">{formatBytes(item.sentBytes)} observed</p></div>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">Last sample: {new Date(item.latestObservedAt).toLocaleString()} · Counter resets: {item.counterResets}</p>
+          </article>;
+        })}
+      </div> : <p className="mt-3 text-sm text-slate-500">No live traffic samples are available yet. Rates will appear after at least two valid observations from a connected router.</p>}
+    </section>}
     {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><h3 className="font-semibold">Connected-client inventory</h3><p className="text-xs text-slate-500">Tenant-scoped records · read only · source-labelled</p></div>
