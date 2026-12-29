@@ -98,6 +98,7 @@ import { AiHybridAgentView } from './components/AiHybridAgentView';
 import { BatchVoucherPrintModal } from './components/BatchVoucherPrintModal';
 import { NzOrbitalMap, SAT_COLORS } from './components/NzOrbitalMap';
 import { OperationsManualView } from './components/OperationsManualView';
+import { NetworkWorkspaceView } from './components/NetworkWorkspaceView';
 import { PayPalSubscriptionsPanel } from './components/PayPalSubscriptionsPanel';
 import { QrVoucherModal } from './components/QrVoucherModal';
 import { SatelliteSearchModal } from './components/SatelliteSearchModal';
@@ -1245,6 +1246,7 @@ export default function App() {
     { id: 'satellites', label: 'Satellites', icon: Orbit },
     { id: 'agents', label: 'AI Agents', icon: Cpu },
     { id: 'network', label: 'Nodes', icon: Server },
+    { id: 'workspace', label: 'Workspace', icon: ShieldCheck },
     { id: 'vouchers', label: 'Vouchers', icon: Ticket },
     { id: 'payments', label: 'PayPal', icon: Receipt },
     { id: 'qos', label: 'VoWiFi', icon: PhoneCall },
@@ -1889,6 +1891,9 @@ export default function App() {
             }}
           />
         )}
+
+        {/* CUSTOMER WORKSPACE: tenant-scoped, database-backed read-only view */}
+        {activeTab === 'workspace' && <NetworkWorkspaceView />}
 
         {/* VIEW 3: NETWORK NODES */}
         {activeTab === 'network' && (
