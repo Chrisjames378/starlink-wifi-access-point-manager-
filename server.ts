@@ -751,7 +751,7 @@ app.post('/api/org/:organizationId/network/devices/:deviceId/credentials', async
       { baseUrl: body.baseUrl, username: body.username, password: body.password },
       keyring, config,
     );
-    if (!result.ok) {
+    if (result.ok === false) {
       const status = result.reason === 'permission_denied' ? 403
         : result.reason === 'invalid_input' ? 400
         : result.reason === 'not_configured' ? 503
