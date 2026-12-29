@@ -163,7 +163,7 @@ export function NetworkWorkspaceView() {
                 <span className={`rounded-full px-2 py-1 text-xs ${device.connectionState === 'online' ? 'bg-emerald-500/10 text-emerald-600' : device.connectionState === 'unconfigured' ? 'bg-slate-500/10 text-slate-500' : 'bg-amber-500/10 text-amber-600'}`}>{device.connectionState}</span>
               </div>
               <p className="mt-1 text-xs text-slate-500">{device.vendor} · {device.model ?? 'Model not supplied'} · {device.managementMode.replace('_', ' ')}</p>
-              <p className="mt-1 text-xs text-slate-500">Last seen: {device.lastSeenAt ?? 'Not yet recorded'} · Updated: {device.updatedAt}</p>
+              <p className="mt-1 text-xs text-slate-500">Last seen: {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : 'Not yet recorded'} · Telemetry: <span className={device.telemetryFreshness === 'recent' ? 'text-emerald-600' : device.telemetryFreshness === 'stale' ? 'text-amber-600' : 'text-slate-500'}>{device.telemetryFreshness === 'recent' ? 'recent (15 min)' : device.telemetryFreshness === 'stale' ? 'stale' : 'unknown'}</span> · Updated: {new Date(device.updatedAt).toLocaleString()}</p>
               {device.capabilities.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{device.capabilities.map(capability => <span key={capability} className="rounded bg-slate-100 px-2 py-1 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{capability}</span>)}</div>}
             </article>)}
           </div> : <p className="mt-3 text-sm text-slate-500">No devices registered at this site.</p>}
