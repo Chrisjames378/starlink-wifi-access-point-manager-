@@ -19,7 +19,7 @@ The workspace:
 
 ## Important limitations
 
-- Signup and invitation acceptance are not yet implemented. Password recovery requests are implemented, but successful email delivery and the reset-password completion page require the configured Supabase redirect allow-list and email provider.
+- Signup and invitation acceptance are not yet implemented. Password recovery requests and a dedicated `/reset-password` page are implemented. The page accepts the short-lived recovery access token from the Supabase email-link URL fragment, sends it only to the server, validates matching passwords, and calls Supabase Auth to update the password. Successful email delivery still requires the configured Supabase redirect allow-list and email provider.
 - This is a read-only overview. It does not discover routers, poll hardware, or execute configuration changes.
 - Device rows are database registrations, not proof that a physical router is connected or online.
 - The sign-in throttle is process-local and resets when the server restarts; it is not a substitute for a shared production rate limiter, account-level abuse controls, or edge protection. Refresh and sign-out also depend on the configured Supabase Auth service.
@@ -28,7 +28,7 @@ The workspace:
 
 ## Required configuration before live customer testing
 
-Configure a dedicated SkyLink Supabase project with `SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, server-only `SUPABASE_SERVICE_ROLE_KEY`, and `CUSTOMER_PASSWORD_RESET_REDIRECT_URL`. Add the exact HTTPS reset URL to Supabase Auth's allowed redirect URLs and configure email delivery. Review the SQL migrations against that project's schema before applying them. Create test users and tenant memberships, then validate cross-tenant access with separate test organizations.
+Configure a dedicated SkyLink Supabase project with `SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, server-only `SUPABASE_SERVICE_ROLE_KEY`, and `CUSTOMER_PASSWORD_RESET_REDIRECT_URL` set to the public HTTPS URL ending in `/reset-password`. Add that exact URL to Supabase Auth's allowed redirect URLs and configure email delivery. Review the SQL migrations against that project's schema before applying them. Create test users and tenant memberships, then validate cross-tenant access with separate test organizations.
 
 ## Validation
 
