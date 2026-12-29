@@ -9,7 +9,7 @@ const context = {
   timeoutMs: 8000,
 };
 const credential = {
-  organizationId: context.organizationId, deviceId: context.deviceId, vendor: 'openwrt' as const,
+  organizationId: context.organizationId, deviceId: context.deviceId, vendor: 'openwrt',
   baseUrl: 'https://router.example', username: 'admin', password: 'server-secret',
 };
 describe('tenant-scoped OpenWrt runtime factory', () => {
