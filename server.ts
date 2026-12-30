@@ -17,6 +17,7 @@ import { registerOrganizationDevice } from './src/server/register-device.js';
 import { loadDeviceSecretKeyring } from './src/server/device-secret-keyring.js';
 import { storeOrganizationDeviceSecret } from './src/server/store-device-secret.js';
 import { testOrganizationOpenWrtConnection } from './src/server/test-openwrt-connection.js';
+import { createFixedWindowRateLimiter } from './src/server/fixed-window-rate-limit.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -695,25 +696,20 @@ app.post('/api/org/:organizationId/network/devices', async (req: Request, res: R
     res.status(502).json({ error: 'Device registration is temporarily unavailable.' });
   }
 });
-const openWrtProbeAttempts = new Map<string, { windowStart: number; count: number }>();
+const openWrtProbeLimiter = createFixedWindowRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxAttempts: 3,
+  maxKeys: 10_000,
+});
 
 app.post('/api/org/:organizationId/network/devices/:deviceId/connection-test', async (req: Request, res: Response) => {
-  const now = Date.now();
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-  for (const [key, entry] of openWrtProbeAttempts) {
-    if (now - entry.windowStart >= 15 * 60 * 1000) openWrtProbeAttempts.delete(key);
-  }
-  if (openWrtProbeAttempts.size > 10000) openWrtProbeAttempts.clear();
-  const attempt = openWrtProbeAttempts.get(clientKey);
-  if (attempt && now - attempt.windowStart < 15 * 60 * 1000 && attempt.count >= 3) {
-    res.setHeader('Retry-After', '900');
+  const rateKey = [clientKey, req.params.organizationId, req.params.deviceId].join(':');
+  const attempt = openWrtProbeLimiter.check(rateKey);
+  if (!attempt.allowed) {
+    res.setHeader('Retry-After', String(attempt.retryAfterSeconds));
     res.status(429).json({ error: 'Too many router connection tests. Please wait and try again.' });
     return;
-  }
-  if (!attempt || now - attempt.windowStart >= 15 * 60 * 1000) {
-    openWrtProbeAttempts.set(clientKey, { windowStart: now, count: 1 });
-  } else {
-    attempt.count += 1;
   }
 
   const accessToken = readBearerToken(req.get('authorization'));
