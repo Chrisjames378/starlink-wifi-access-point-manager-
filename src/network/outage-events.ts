@@ -51,7 +51,7 @@ export function deriveDeviceOutageEvents(
       status,
       severity: active.severity,
       lastState: active.lastState,
-      durationMs: recoveredAt === null ? (status === 'unknown' ? active.lastAt - active.startedAt : null) : recoveredAt - active.startedAt,
+      durationMs: status === 'recovered' && recoveredAt !== null ? recoveredAt - active.startedAt : null,
       observationCount: active.count,
     });
     active = null;
