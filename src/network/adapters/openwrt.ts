@@ -3,6 +3,7 @@ import type {
   NetworkAdapter, NetworkClient, NetworkCommand, NetworkMetric,
 } from './types.js';
 import { validateMacAddress } from './types.js';
+import { readBoundedJson } from './http-json.js';
 
 export interface OpenWrtAdapterConfig {
   baseUrl: string;
@@ -115,7 +116,7 @@ export function createOpenWrtAdapter(config: OpenWrtAdapterConfig): NetworkAdapt
       body: JSON.stringify(body),
     });
     if (!response.ok) throw new Error('OpenWrt RPC request failed.');
-    const payload = await response.json() as UbusEnvelope[];
+    const payload = await readBoundedJson(response, 1_048_576) as UbusEnvelope[];
     if (!Array.isArray(payload) || !Array.isArray(payload[0])) throw new Error('Invalid OpenWrt RPC response.');
     return payload;
   }
