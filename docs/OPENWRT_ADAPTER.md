@@ -21,6 +21,8 @@ Wireless discovery is deliberately bounded to 16 active interfaces. Unsupported 
 The adapter advertises health, inventory, wireless and client read capabilities only. Unsupported writes are rejected.
 
 ## Security
+
+- Ubus responses are streamed with a 1 MiB hard byte limit; oversized or malformed JSON responses are rejected before parsing. This bounds memory use when a router or intermediary returns unexpectedly large payloads.
 - Construct only in trusted server code after resolving credentials from a server-side secret store.
 - Never accept router URLs, usernames, passwords or credential references from browser input.
 - HTTPS is required; URL-embedded credentials, paths, query strings and fragments are rejected.\n- Server-resolved usernames and passwords are bounded in length and reject control characters before any RPC request.
