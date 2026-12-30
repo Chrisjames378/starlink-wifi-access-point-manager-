@@ -17,6 +17,7 @@ import { registerOrganizationDevice } from './src/server/register-device.js';
 import { loadDeviceSecretKeyring } from './src/server/device-secret-keyring.js';
 import { storeOrganizationDeviceSecret } from './src/server/store-device-secret.js';
 import { testOrganizationOpenWrtConnection } from './src/server/test-openwrt-connection.js';
+import { recordOpenWrtHealthObservation } from './src/server/record-device-health.js';
 import { createFixedWindowRateLimiter } from './src/server/fixed-window-rate-limit.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
@@ -767,9 +768,12 @@ app.post('/api/org/:organizationId/network/devices/:deviceId/connection-test', a
       });
       return;
     }
+    const historyRecorded = result.ok
+      ? await recordOpenWrtHealthObservation(req.params.organizationId, req.params.deviceId, result, config)
+      : false;
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Pragma', 'no-cache');
-    res.json(result);
+    res.json({ ...result, historyRecorded });
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
     const status = reason === 'customer_auth_not_configured' ? 503 : 502;
