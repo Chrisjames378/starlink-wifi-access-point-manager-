@@ -22,6 +22,8 @@ The adapter advertises health, inventory, wireless and client read capabilities 
 
 ## Security
 
+- The connection-test route applies a bounded in-process fixed-window throttle of three attempts per 15 minutes per client IP, organization and device tuple. Its key store is capped at 10,000 entries and evicts the least-recently-used active key rather than clearing the entire table. This is a single-instance safeguard only; production multi-instance deployments still require a shared atomic rate-limit store and edge-level protection.
+
 - Ubus responses are streamed with a 1 MiB hard byte limit; oversized or malformed JSON responses are rejected before parsing. This bounds memory use when a router or intermediary returns unexpectedly large payloads.
 - Construct only in trusted server code after resolving credentials from a server-side secret store.
 - Never accept router URLs, usernames, passwords or credential references from browser input.
