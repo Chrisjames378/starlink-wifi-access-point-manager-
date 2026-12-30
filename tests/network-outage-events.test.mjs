@@ -17,7 +17,7 @@ describe('device outage and recovery events', () => {
 
   test('does not treat a monitoring gap as recovery', () => {
     const events = deriveDeviceOutageEvents(device, [obs(0, 'offline')], start + 40 * minute, 10 * minute);
-    expect(events[0]).toMatchObject({ status: 'unknown', recoveredAt: null, durationMs: 0 });
+    expect(events[0]).toMatchObject({ status: 'unknown', recoveredAt: null, durationMs: null });
   });
 
   test('marks an incident open while the latest live evidence remains fresh', () => {
