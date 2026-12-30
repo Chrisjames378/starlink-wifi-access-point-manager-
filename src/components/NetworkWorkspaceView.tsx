@@ -3,7 +3,7 @@ import { Activity, LockKeyhole, RefreshCw, Server, ShieldCheck } from 'lucide-re
 import { buildNetworkHealthAlerts } from '../network/health-alerts';
 import { diagnoseNetwork } from '../network/diagnostics';
 import { formatMacAddressForDisplay } from '../network/privacy';
-import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview, type SkyLinkOrganizationAccess, type SkyLinkClientTrafficSummary } from '../client/skylink-api';
+import { createSkyLinkApi, SkyLinkApiError, type SkyLinkCustomerSession, type SkyLinkNetworkOverview, type SkyLinkOrganizationAccess, type SkyLinkClientTrafficSummary, type SkyLinkDeviceHealthReport } from '../client/skylink-api';
 
 const api = createSkyLinkApi();
 
@@ -28,6 +28,8 @@ export function NetworkWorkspaceView() {
   const [overview, setOverview] = useState<SkyLinkNetworkOverview | null>(null);
   const [traffic, setTraffic] = useState<SkyLinkClientTrafficSummary[]>([]);
   const [trafficError, setTrafficError] = useState('');
+  const [healthReports, setHealthReports] = useState<SkyLinkDeviceHealthReport[]>([]);
+  const [healthError, setHealthError] = useState('');
   const [access, setAccess] = useState<SkyLinkOrganizationAccess | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -57,7 +59,7 @@ export function NetworkWorkspaceView() {
   }
 
   async function connect() {
-    setBusy(true); setError(''); setOverview(null); setTraffic([]); setAccess(null); setSession(null); setOrganizationId('');
+    setBusy(true); setError(''); setOverview(null); setTraffic([]); setHealthReports([]); setHealthError(''); setAccess(null); setSession(null); setOrganizationId('');
     try {
       const credentials = await api.signInCustomer(email, password);
       setToken(credentials.accessToken);
@@ -89,7 +91,7 @@ export function NetworkWorkspaceView() {
         setExpiresAt(Date.now() + next.expiresIn * 1000);
       } catch {
         setToken(''); setRefreshToken(''); setExpiresAt(0);
-        setSession(null); setOrganizationId(''); setOverview(null); setTraffic([]); setAccess(null);
+        setSession(null); setOrganizationId(''); setOverview(null); setTraffic([]); setHealthReports([]); setHealthError(''); setAccess(null);
         setError('Your session expired or could not be refreshed. Please sign in again.');
       }
     }, delay);
@@ -98,7 +100,7 @@ export function NetworkWorkspaceView() {
 
   async function loadNetwork() {
     if (!organizationId) return;
-    setBusy(true); setError(''); setOverview(null); setTraffic([]); setTrafficError('');
+    setBusy(true); setError(''); setOverview(null); setTraffic([]); setTrafficError(''); setHealthReports([]); setHealthError('');
     try {
       const permissions = await api.getOrganizationAccess(organizationId, token);
       setAccess(permissions);
@@ -116,6 +118,14 @@ export function NetworkWorkspaceView() {
       } catch {
         setTraffic([]);
         setTrafficError('Traffic analytics are temporarily unavailable. The network overview is still available.');
+      }
+      try {
+        const health = await api.getDeviceHealthHistory(organizationId, token);
+        setHealthReports(health);
+        setHealthError('');
+      } catch {
+        setHealthReports([]);
+        setHealthError('Health history is unavailable. Check that the SkyLink health-history migration has been applied and ingestion is configured.');
       }
     } catch (cause) {
       setError(cause instanceof SkyLinkApiError ? cause.message : 'Network data could not be loaded.');
@@ -202,7 +212,7 @@ export function NetworkWorkspaceView() {
       </div>
       {session && session.memberships.length > 0 && <div className="mt-4">
         <label className="block text-xs font-medium">Organization</label>
-        <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setAccess(null);setOverview(null);setTraffic([]);setRegistrationSiteId('');setRegistrationMessage('');setCredentialDeviceId('');setRouterBaseUrl('');setRouterUsername('');setRouterPassword('');setCredentialMessage('');setConnectionResults({});}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
+        <select value={organizationId} onChange={e => {setOrganizationId(e.target.value);setAccess(null);setOverview(null);setTraffic([]);setHealthReports([]);setHealthError('');setRegistrationSiteId('');setRegistrationMessage('');setCredentialDeviceId('');setRouterBaseUrl('');setRouterUsername('');setRouterPassword('');setCredentialMessage('');setConnectionResults({});}} className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700">
           {session.memberships.map(m => <option key={m.organizationId} value={m.organizationId}>{m.organizationId} · {m.role}</option>)}
         </select>
         {access && <p className="mt-2 text-xs text-slate-500">Verified role: {access.role} · {access.capabilities.length} capabilities</p>}
@@ -230,6 +240,31 @@ export function NetworkWorkspaceView() {
         <p className="mt-1 text-2xl font-semibold">{staleTelemetryDevices}</p>
       </div>
     </div>}
+    {overview && <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D131F]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h3 className="font-semibold">Uptime and incident history</h3><p className="mt-1 text-xs text-slate-500">Calculated from stored live observations only. Missing telemetry is shown as unknown, not downtime or recovery.</p></div>
+        <span className="text-xs text-slate-500">{healthReports.length} device report(s)</span>
+      </div>
+      {healthError && <p role="status" className="mt-3 rounded-lg border border-amber-500/30 p-3 text-xs text-amber-600">{healthError}</p>}
+      {healthReports.length > 0 && <div className="mt-3 space-y-3">
+        {healthReports.map(report => {
+          const device = overview.devices.find(item => item.id === report.deviceId);
+          const u = report.uptime;
+          const recent = report.incidents.slice(-3).reverse();
+          return <article key={report.deviceId} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">{device?.displayName ?? 'Network device'}</h4><span className="text-xs text-slate-500">{u.sampleCount} live sample(s)</span></div>
+            <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div><p className="text-[11px] text-slate-500">Availability</p><p className="text-lg font-semibold">{u.availabilityPercent === null ? 'Unknown' : u.availabilityPercent.toFixed(1) + '%'}</p></div>
+              <div><p className="text-[11px] text-slate-500">Coverage</p><p className="text-lg font-semibold">{u.coveragePercent.toFixed(1)}%</p></div>
+              <div><p className="text-[11px] text-slate-500">Offline</p><p className="text-lg font-semibold">{Math.round(u.offlineMs / 60000)} min</p></div>
+              <div><p className="text-[11px] text-slate-500">Unknown time</p><p className="text-lg font-semibold">{Math.round(u.unknownMs / 60000)} min</p></div>
+            </div>
+            {recent.length > 0 ? <div className="mt-3 border-t border-slate-100 pt-2 dark:border-slate-800"><p className="text-xs font-semibold">Recent incidents</p>{recent.map(incident => <div key={incident.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs"><span>{incident.severity} · {incident.lastState} · {new Date(incident.startedAt).toLocaleString()}</span><span className={incident.status === 'recovered' ? 'text-emerald-600' : incident.status === 'open' ? 'text-amber-600' : 'text-slate-500'}>{incident.status === 'recovered' ? 'Recovered' : incident.status === 'open' ? 'Open' : 'Evidence gap / unknown'}</span></div>)}</div> : <p className="mt-3 text-xs text-slate-500">No incidents derived from the available live samples.</p>}
+          </article>;
+        })}
+      </div>}
+      {!healthError && healthReports.length === 0 && <p className="mt-3 text-xs text-slate-500">No health-history observations are available for this period.</p>}
+    </section>}
     {overview && <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold">Unified site inventory</h3>
