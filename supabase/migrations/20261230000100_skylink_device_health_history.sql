@@ -36,3 +36,4 @@ create policy "Network members can read device health history"
 revoke insert, update, delete on public.skylink_device_health_samples from anon, authenticated;
 grant select on public.skylink_device_health_samples to authenticated;
 revoke all on public.skylink_device_health_samples from anon;
+grant all on public.skylink_device_health_samples to service_role;
