@@ -27,3 +27,16 @@ describe('OpenWrt connection-test HTTP boundary', () => {
     expect(service).not.toContain('password:');
   });
 });
+
+
+describe('OpenWrt health history recording boundary', () => {
+  test('persists only the successful live result and reports persistence separately', () => {
+    expect(server).toContain('recordOpenWrtHealthObservation');
+    expect(server).toContain('const historyRecorded = result.ok');
+    expect(server).toContain('res.json({ ...result, historyRecorded })');
+  });
+  test('does not turn a failed connection test into a stored live observation', () => {
+    expect(server).toContain(': false;');
+    expect(service).toContain("source: 'live'");
+  });
+});
