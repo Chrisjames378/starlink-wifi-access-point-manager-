@@ -40,3 +40,23 @@ describe('tenant-scoped device health reports',()=>{
   expect(result.reports).toHaveLength(0);
  });
 });
+
+
+describe('device health history HTTP route boundary', () => {
+  test('requires bearer identity and tenant network read permission', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const server = await readFile(new URL('../server.ts', import.meta.url), 'utf8');
+    expect(server).toContain("app.get('/api/org/:organizationId/network/health-history'");
+    expect(server).toContain('getOrganizationDeviceHealth(session, req.params.organizationId, config, { since })');
+    expect(server).toContain("access.capabilities.includes('network:read')");
+  });
+  test('prevents browser caching of customer health history', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const server = await readFile(new URL('../server.ts', import.meta.url), 'utf8');
+    const start = server.indexOf("app.get('/api/org/:organizationId/network/health-history'");
+    const end = server.indexOf("app.get('/api/satellites/tle'", start);
+    const route = server.slice(start, end);
+    expect(route).toContain("res.setHeader('Cache-Control', 'no-store')");
+    expect(route).toContain("res.setHeader('Pragma', 'no-cache')");
+  });
+});
