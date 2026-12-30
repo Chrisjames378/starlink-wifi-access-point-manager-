@@ -12,9 +12,10 @@ describe('OpenWrt connection-test HTTP boundary', () => {
   });
   test('requires a configured exact-host allowlist and bounds request frequency', () => {
     expect(server).toContain('OPENWRT_ALLOWED_HOSTS');
-    expect(server).toContain('openWrtProbeAttempts');
-    expect(server).toContain('attempt.count >= 3');
-    expect(server).toContain("res.setHeader('Retry-After', '900')");
+    expect(server).toContain('openWrtProbeLimiter');
+    expect(server).toContain('maxAttempts: 3');
+    expect(server).toContain('maxKeys: 10_000');
+    expect(server).toContain('attempt.retryAfterSeconds');
   });
   test('keeps responses private and connection checks read-only', () => {
     expect(server).toContain("res.setHeader('Cache-Control', 'no-store')");
