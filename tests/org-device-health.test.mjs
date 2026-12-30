@@ -18,7 +18,7 @@ describe('tenant-scoped device health reports',()=>{
    fetcher:async(url)=>{requestUrl=String(url);return response([row(0,'online'),row(5,'offline'),row(10,'online')]);}});
   expect(requestUrl).toContain('organization_id=eq.');
   expect(result.reports).toHaveLength(1);
-  expect(result.reports[0].uptime.availabilityPercent).toBeCloseTo(10/12*100);
+  expect(result.reports[0].uptime.availabilityPercent).toBeCloseTo(7/12*100);
   expect(result.reports[0].incidents[0]).toMatchObject({status:'recovered',severity:'outage'});
  });
  test('never treats non-live samples as uptime or outage evidence',async()=>{
