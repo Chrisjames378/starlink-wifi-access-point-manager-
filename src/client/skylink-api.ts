@@ -63,6 +63,20 @@ export interface SkyLinkClientTrafficSummary {
   source: 'live';
 }
 
+export interface SkyLinkDeviceHealthReport {
+  deviceId: string;
+  uptime: {
+    periodStart: string; periodEnd: string; windowMs: number; observedMs: number; unknownMs: number;
+    onlineMs: number; offlineMs: number; degradedMs: number; errorMs: number;
+    coveragePercent: number; availabilityPercent: number | null; sampleCount: number; transitions: number;
+  };
+  incidents: {
+    id: string; deviceId: string; startedAt: string; lastObservedAt: string; recoveredAt: string | null;
+    status: 'open' | 'recovered' | 'unknown'; severity: 'degraded' | 'outage' | 'error';
+    lastState: 'offline' | 'degraded' | 'error'; durationMs: number | null; observationCount: number;
+  }[];
+}
+
 export interface SkyLinkNetworkOverview {
   organizationId: string;
   sites: SkyLinkNetworkSite[];
@@ -352,6 +366,33 @@ export function createSkyLinkApi(options: SkyLinkApiOptions = {}) {
             !Number.isSafeInteger(bucket.intervals) || (bucket.intervals as number) < 1) throw invalidResponse();
         }
         return item as unknown as SkyLinkClientTrafficSummary;
+      });
+    },
+
+    async getDeviceHealthHistory(organizationId: string, accessToken: string): Promise<SkyLinkDeviceHealthReport[]> {
+      const payload = await request<unknown>(`/api/org/${requireOrganizationId(organizationId)}/network/health-history`, accessToken);
+      if (!isRecord(payload) || payload.source !== 'supabase' || !Array.isArray(payload.reports) ||
+          !isText(payload.since) || !isText(payload.until) || !Number.isFinite(Date.parse(payload.since)) || !Number.isFinite(Date.parse(payload.until))) throw invalidResponse();
+      return payload.reports.map(report => {
+        if (!isRecord(report) || !UUID_PATTERN.test(String(report.deviceId ?? '')) || !isRecord(report.uptime) || !Array.isArray(report.incidents)) throw invalidResponse();
+        const u = report.uptime;
+        const numeric = ['windowMs','observedMs','unknownMs','onlineMs','offlineMs','degradedMs','errorMs','coveragePercent','sampleCount','transitions'];
+        if (!isText(u.periodStart) || !isText(u.periodEnd) || !Number.isFinite(Date.parse(u.periodStart)) || !Number.isFinite(Date.parse(u.periodEnd)) ||
+            numeric.some(key => typeof u[key] !== 'number' || !Number.isFinite(u[key])) ||
+            !(u.availabilityPercent === null || (typeof u.availabilityPercent === 'number' && Number.isFinite(u.availabilityPercent)))) throw invalidResponse();
+        const incidents = report.incidents.map(item => {
+          if (!isRecord(item) || !isText(item.id) || !UUID_PATTERN.test(String(item.deviceId ?? '')) ||
+              !isText(item.startedAt) || !Number.isFinite(Date.parse(item.startedAt)) ||
+              !isText(item.lastObservedAt) || !Number.isFinite(Date.parse(item.lastObservedAt)) ||
+              !(item.recoveredAt === null || (isText(item.recoveredAt) && Number.isFinite(Date.parse(item.recoveredAt)))) ||
+              !['open','recovered','unknown'].includes(String(item.status)) ||
+              !['degraded','outage','error'].includes(String(item.severity)) ||
+              !['offline','degraded','error'].includes(String(item.lastState)) ||
+              !(item.durationMs === null || (typeof item.durationMs === 'number' && Number.isFinite(item.durationMs) && item.durationMs >= 0)) ||
+              !Number.isSafeInteger(item.observationCount) || (item.observationCount as number) < 1) throw invalidResponse();
+          return item as unknown as SkyLinkDeviceHealthReport['incidents'][number];
+        });
+        return { deviceId: report.deviceId as string, uptime: u as unknown as SkyLinkDeviceHealthReport['uptime'], incidents };
       });
     },
 
