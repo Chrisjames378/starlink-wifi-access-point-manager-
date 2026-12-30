@@ -296,3 +296,51 @@ test('maps unconfigured OpenWrt credentials and rejects simulated connection res
   await expect(simulated.testNetworkDeviceConnection(organizationId, '33333333-3333-4333-8333-333333333333', 'valid-token'))
     .rejects.toMatchObject({ status: 502 });
 });
+
+
+test('loads validated device health reports with bearer-only no-store access', async () => {
+  let request;
+  const api = createSkyLinkApi({
+    baseUrl: 'https://skylink.example',
+    fetcher: async (url, init) => {
+      request = { url: String(url), init };
+      return Response.json({
+        organizationId,
+        since: '2026-12-29T00:00:00.000Z',
+        until: '2026-12-30T00:00:00.000Z',
+        source: 'supabase',
+        reports: [{
+          deviceId: '33333333-3333-4333-8333-333333333333',
+          uptime: {
+            periodStart: '2026-12-29T00:00:00.000Z', periodEnd: '2026-12-30T00:00:00.000Z',
+            windowMs: 86400000, observedMs: 43200000, unknownMs: 43200000,
+            onlineMs: 40000000, offlineMs: 2000000, degradedMs: 1000000, errorMs: 0,
+            coveragePercent: 50, availabilityPercent: 92.5925, sampleCount: 4, transitions: 2,
+          },
+          incidents: [{
+            id: 'device-outage:33333333-3333-4333-8333-333333333333:1798588800000',
+            deviceId: '33333333-3333-4333-8333-333333333333',
+            startedAt: '2026-12-29T12:00:00.000Z', lastObservedAt: '2026-12-29T12:05:00.000Z',
+            recoveredAt: '2026-12-29T12:10:00.000Z', status: 'recovered', severity: 'outage',
+            lastState: 'offline', durationMs: 600000, observationCount: 1,
+          }],
+        }],
+      });
+    },
+  });
+  const reports = await api.getDeviceHealthHistory(organizationId, 'valid-token');
+  expect(request.url).toBe(`https://skylink.example/api/org/${organizationId}/network/health-history`);
+  expect(request.init.credentials).toBe('omit');
+  expect(request.init.cache).toBe('no-store');
+  expect(new Headers(request.init.headers).get('Authorization')).toBe('Bearer valid-token');
+  expect(reports[0].uptime.coveragePercent).toBe(50);
+  expect(reports[0].incidents[0].status).toBe('recovered');
+});
+
+test('rejects malformed device health report payloads', async () => {
+  const api = createSkyLinkApi({ fetcher: async () => Response.json({
+    source: 'supabase', since: '2026-12-29T00:00:00.000Z', until: '2026-12-30T00:00:00.000Z',
+    reports: [{ deviceId: 'bad-id', uptime: {}, incidents: [] }],
+  }) });
+  await expect(api.getDeviceHealthHistory(organizationId, 'valid-token')).rejects.toMatchObject({ status: 502 });
+});
