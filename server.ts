@@ -4,6 +4,22 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as satellite from 'satellite.js';
+import { revolutRouter } from './src/server/revolut.js';
+import { requireAdmin } from './src/server/admin-auth.js';
+import { securityHeaders } from './src/server/security-headers.js';
+import { readBearerToken, resolveCustomerSession, signInCustomerWithPassword, refreshCustomerSession, revokeCustomerSession, requestCustomerPasswordRecovery, updateCustomerPassword } from './src/server/customer-auth.js';
+import { getOrganizationAccess } from './src/server/org-permissions.js';
+import { listOrganizationDevices } from './src/server/org-network.js';
+import { listOrganizationSites } from './src/server/org-sites.js';
+import { getOrganizationNetworkOverview } from './src/server/org-overview.js';
+import { listOrganizationClientTraffic } from './src/server/org-client-traffic.js';
+import { getOrganizationDeviceHealth } from './src/server/org-device-health.js';
+import { registerOrganizationDevice } from './src/server/register-device.js';
+import { loadDeviceSecretKeyring } from './src/server/device-secret-keyring.js';
+import { storeOrganizationDeviceSecret } from './src/server/store-device-secret.js';
+import { testOrganizationOpenWrtConnection } from './src/server/test-openwrt-connection.js';
+import { recordOpenWrtHealthObservation } from './src/server/record-device-health.js';
+import { createFixedWindowRateLimiter } from './src/server/fixed-window-rate-limit.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -14,7 +30,224 @@ const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '48kb' }));
+app.use(securityHeaders);
+app.use(express.json({ limit: '48kb', verify: (req, _res, buf) => { (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf); } }));
+app.use('/api/revolut', revolutRouter);
+
+
+const customerSignInAttempts = new Map<string, { windowStart: number; count: number }>();
+
+app.post('/api/auth/sign-in', async (req: Request, res: Response) => {
+  const now = Date.now();
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  for (const [key, entry] of customerSignInAttempts) {
+    if (now - entry.windowStart >= 15 * 60 * 1000) customerSignInAttempts.delete(key);
+  }
+  if (customerSignInAttempts.size > 10000) customerSignInAttempts.clear();
+  const attempt = customerSignInAttempts.get(clientKey);
+  if (attempt && now - attempt.windowStart < 15 * 60 * 1000 && attempt.count >= 8) {
+    res.setHeader('Retry-After', '900');
+    res.status(429).json({ error: 'Too many sign-in attempts. Please wait and try again.' });
+    return;
+  }
+  if (!attempt || now - attempt.windowStart >= 15 * 60 * 1000) {
+    customerSignInAttempts.set(clientKey, { windowStart: now, count: 1 });
+  } else {
+    attempt.count += 1;
+  }
+
+  const email = typeof req.body?.email === 'string' ? req.body.email : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  try {
+    const session = await signInCustomerWithPassword(email, password, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.json(session);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    if (reason === 'customer_auth_invalid_credentials' || reason === 'customer_auth_invalid_input') {
+      res.status(401).json({ error: 'Email or password is incorrect.' });
+      return;
+    }
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer authentication is not configured.' : 'Sign-in service is temporarily unavailable.',
+    });
+  }
+});
+
+const customerRecoveryAttempts = new Map<string, { windowStart: number; count: number }>();
+
+app.post('/api/auth/recover', async (req: Request, res: Response) => {
+  const now = Date.now();
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  for (const [key, entry] of customerRecoveryAttempts) {
+    if (now - entry.windowStart >= 15 * 60 * 1000) customerRecoveryAttempts.delete(key);
+  }
+  if (customerRecoveryAttempts.size > 10000) customerRecoveryAttempts.clear();
+  const attempt = customerRecoveryAttempts.get(clientKey);
+  if (attempt && now - attempt.windowStart < 15 * 60 * 1000 && attempt.count >= 5) {
+    res.setHeader('Retry-After', '900');
+    res.status(429).json({ error: 'Please wait before requesting another recovery email.' });
+    return;
+  }
+  if (!attempt || now - attempt.windowStart >= 15 * 60 * 1000) {
+    customerRecoveryAttempts.set(clientKey, { windowStart: now, count: 1 });
+  } else {
+    attempt.count += 1;
+  }
+  const email = typeof req.body?.email === 'string' ? req.body.email : '';
+  try {
+    await requestCustomerPasswordRecovery(email, process.env.CUSTOMER_PASSWORD_RESET_REDIRECT_URL || '', {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(202).json({ message: 'If an account exists for that address, recovery instructions will be sent.' });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    if (reason === 'customer_auth_invalid_input') {
+      res.status(400).json({ error: 'Enter a valid email address.' });
+      return;
+    }
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({ error: status === 503 ? 'Customer recovery is not configured.' : 'Password recovery is temporarily unavailable.' });
+  }
+});
+
+app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  if (!accessToken) {
+    res.status(401).json({ error: 'The password-reset link is invalid or has expired. Request a new one.' });
+    return;
+  }
+  try {
+    await updateCustomerPassword(accessToken, newPassword, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.status(204).end();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    if (reason === 'customer_auth_invalid_password') {
+      res.status(400).json({ error: 'Choose a password with at least 8 characters.' });
+      return;
+    }
+    const status = reason === 'customer_auth_invalid_access_token' ? 401 :
+      reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({ error: status === 401 ? 'The password-reset link is invalid or has expired. Request a new one.' :
+      status === 503 ? 'Customer authentication is not configured.' : 'Password could not be updated. Please try again.' });
+  }
+});
+
+app.post('/api/auth/refresh', async (req: Request, res: Response) => {
+  const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
+  try {
+    const session = await refreshCustomerSession(refreshToken, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.json(session);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    if (reason === 'customer_auth_invalid_refresh_token') {
+      res.status(401).json({ error: 'The customer session has expired. Please sign in again.' });
+      return;
+    }
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({ error: status === 503 ? 'Customer authentication is not configured.' : 'Session refresh is temporarily unavailable.' });
+  }
+});
+
+app.post('/api/auth/sign-out', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+  try {
+    await revokeCustomerSession(accessToken, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(204).end();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_invalid_access_token' ? 401 : reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({ error: status === 401 ? 'The customer session is already invalid.' : status === 503 ? 'Customer authentication is not configured.' : 'Session revocation is temporarily unavailable.' });
+  }
+});
+
+app.get('/api/auth/session', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid Supabase access token is required.' });
+    return;
+  }
+
+  try {
+    const session = await resolveCustomerSession(accessToken, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    });
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(session);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer authentication is not configured.' : 'Customer identity service is temporarily unavailable.',
+    });
+  }
+});
+
+app.get('/api/org/:organizationId/access', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+
+  try {
+    const session = await resolveCustomerSession(accessToken, {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    });
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      // Do not disclose whether an inaccessible organization exists.
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(access);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer authentication is not configured.' : 'Customer identity service is temporarily unavailable.',
+    });
+  }
+});
 
 // Minimal security headers for API / SPA responses
 app.use((_req, res, next) => {
@@ -289,6 +522,446 @@ function estimateLinkImpact(precipMm: number, cloudPct: number) {
 }
 
 // ---------------- Satellite TLE Endpoints ----------------
+
+app.get('/api/org/:organizationId/network/sites', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+
+  try {
+    const config = {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    };
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    if (!access.capabilities.includes('network:read')) {
+      res.status(403).json({ error: 'Network read permission is required.' });
+      return;
+    }
+    const sites = await listOrganizationSites(session, req.params.organizationId, config);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ organizationId: req.params.organizationId, sites, source: 'supabase' });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' ? 503
+      : reason === 'organization_network_read_denied' ? 403
+      : reason === 'invalid_supabase_url' ? 503
+      : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer network data is not configured.'
+        : status === 403 ? 'Network read permission is required.'
+        : 'Unable to load organization sites.',
+    });
+  }
+});
+
+app.get('/api/org/:organizationId/network/devices', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+
+  try {
+    const config = {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    };
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    if (!access.capabilities.includes('network:read')) {
+      res.status(403).json({ error: 'Network read permission is required.' });
+      return;
+    }
+    const devices = await listOrganizationDevices(session, req.params.organizationId, config);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ organizationId: req.params.organizationId, devices, source: 'supabase' });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' ? 503
+      : reason === 'organization_network_read_denied' ? 403
+      : reason === 'invalid_supabase_url' ? 503
+      : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer network data is not configured.'
+        : status === 403 ? 'Network read permission is required.'
+        : 'Customer network data is temporarily unavailable.',
+    });
+  }
+});
+
+app.get('/api/org/:organizationId/network/overview', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+
+  try {
+    const config = {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    };
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    if (!access.capabilities.includes('network:read')) {
+      res.status(403).json({ error: 'Network read permission is required.' });
+      return;
+    }
+    const overview = await getOrganizationNetworkOverview(session, req.params.organizationId, config);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ organizationId: req.params.organizationId, ...overview, source: 'supabase' });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' || reason === 'invalid_supabase_url' ? 503
+      : reason === 'organization_network_read_denied' ? 403
+      : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer network data is not configured.'
+        : status === 403 ? 'Network read permission is required.'
+        : 'Customer network overview is temporarily unavailable.',
+    });
+  }
+});
+
+app.post('/api/org/:organizationId/network/devices', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+  const requestId = req.get('idempotency-key') || '';
+  const config = {
+    supabaseUrl: process.env.SUPABASE_URL || '',
+    publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  };
+  try {
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const result = await registerOrganizationDevice(session, {
+      organizationId: req.params.organizationId,
+      siteId: body.siteId,
+      vendor: body.vendor,
+      displayName: body.displayName,
+      model: body.model,
+    }, requestId, config);
+    if (result.ok === false) {
+      const status = result.reason === 'permission_denied' ? 403
+        : result.reason === 'invalid_input' ? 400
+        : result.reason === 'idempotency_conflict' ? 409
+        : result.reason === 'not_configured' ? 503 : 502;
+      res.status(status).json({ error: status === 403 ? 'Network management permission is required.'
+        : status === 400 ? 'The device registration details or Idempotency-Key are invalid.'
+        : status === 409 ? 'This Idempotency-Key was already used with different device details.'
+        : status === 503 ? 'Device registration is not configured.'
+        : 'Device registration is temporarily unavailable.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(result.created ? 201 : 200).json({ deviceId: result.deviceId, created: result.created, managementMode: 'read_only', connectionState: 'unconfigured' });
+  } catch {
+    res.status(502).json({ error: 'Device registration is temporarily unavailable.' });
+  }
+});
+const openWrtProbeLimiter = createFixedWindowRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxAttempts: 3,
+  maxKeys: 10_000,
+});
+
+app.post('/api/org/:organizationId/network/devices/:deviceId/connection-test', async (req: Request, res: Response) => {
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  const rateKey = [clientKey, req.params.organizationId, req.params.deviceId].join(':');
+  const attempt = openWrtProbeLimiter.check(rateKey);
+  if (!attempt.allowed) {
+    res.setHeader('Retry-After', String(attempt.retryAfterSeconds));
+    res.status(429).json({ error: 'Too many router connection tests. Please wait and try again.' });
+    return;
+  }
+
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+  const config = {
+    supabaseUrl: process.env.SUPABASE_URL || '',
+    publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  };
+  try {
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    if (!access.capabilities.includes('network:manage')) {
+      res.status(403).json({ error: 'Network management permission is required.' });
+      return;
+    }
+    let keyring;
+    try { keyring = loadDeviceSecretKeyring(); } catch {
+      res.status(503).json({ error: 'The device credential vault is not configured.' });
+      return;
+    }
+    const allowedHosts = (process.env.OPENWRT_ALLOWED_HOSTS || '')
+      .split(',').map((host) => host.trim()).filter(Boolean);
+    if (allowedHosts.length === 0) {
+      res.status(503).json({ error: 'OpenWrt connection testing is not enabled for an approved host.' });
+      return;
+    }
+    const result = await testOrganizationOpenWrtConnection(
+      session, req.params.organizationId, req.params.deviceId, keyring, config, allowedHosts,
+    );
+    if (result.ok === false) {
+      const status = result.reason === 'permission_denied' ? 403
+        : result.reason === 'invalid_input' ? 400
+        : result.reason === 'not_configured' || result.reason === 'host_not_allowed' ? 503
+        : result.reason === 'device_not_found' ? 404
+        : result.reason === 'device_not_ready' || result.reason === 'credential_unavailable' ? 409 : 502;
+      res.status(status).json({
+        error: status === 403 ? 'Network management permission is required.'
+          : status === 400 ? 'The device reference is invalid.'
+          : status === 503 ? 'OpenWrt connection testing is not enabled for this device.'
+          : status === 404 ? 'The device was not found in this organization.'
+          : status === 409 ? 'The device needs valid OpenWrt credentials before it can be tested.'
+          : 'The read-only router connection test failed.',
+      });
+      return;
+    }
+    const historyRecorded = result.ok
+      ? await recordOpenWrtHealthObservation(req.params.organizationId, req.params.deviceId, result, config)
+      : false;
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.json({ ...result, historyRecorded });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer authentication is not configured.' : 'The read-only router connection test failed.',
+    });
+  }
+});
+
+const deviceCredentialAttempts = new Map<string, { windowStart: number; count: number }>();
+
+app.post('/api/org/:organizationId/network/devices/:deviceId/credentials', async (req: Request, res: Response) => {
+  const now = Date.now();
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  for (const [key, entry] of deviceCredentialAttempts) {
+    if (now - entry.windowStart >= 15 * 60 * 1000) deviceCredentialAttempts.delete(key);
+  }
+  if (deviceCredentialAttempts.size > 10000) deviceCredentialAttempts.clear();
+  const attempt = deviceCredentialAttempts.get(clientKey);
+  if (attempt && now - attempt.windowStart < 15 * 60 * 1000 && attempt.count >= 5) {
+    res.setHeader('Retry-After', '900');
+    res.status(429).json({ error: 'Too many credential setup attempts. Please wait and try again.' });
+    return;
+  }
+  if (!attempt || now - attempt.windowStart >= 15 * 60 * 1000) {
+    deviceCredentialAttempts.set(clientKey, { windowStart: now, count: 1 });
+  } else {
+    attempt.count += 1;
+  }
+
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+  const config = {
+    supabaseUrl: process.env.SUPABASE_URL || '',
+    publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  };
+  try {
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    if (!access.capabilities.includes('network:manage')) {
+      res.status(403).json({ error: 'Network management permission is required.' });
+      return;
+    }
+    let keyring;
+    try { keyring = loadDeviceSecretKeyring(); } catch {
+      res.status(503).json({ error: 'The device credential vault is not configured.' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const result = await storeOrganizationDeviceSecret(
+      session, req.params.organizationId, req.params.deviceId,
+      { baseUrl: body.baseUrl, username: body.username, password: body.password },
+      keyring, config,
+    );
+    if (result.ok === false) {
+      const status = result.reason === 'permission_denied' ? 403
+        : result.reason === 'invalid_input' ? 400
+        : result.reason === 'not_configured' ? 503
+        : result.reason === 'device_not_found' ? 404 : 502;
+      res.status(status).json({
+        error: status === 403 ? 'Network management permission is required.'
+          : status === 400 ? 'Enter a valid HTTPS OpenWrt endpoint and router credentials.'
+          : status === 503 ? 'The device credential vault is not configured.'
+          : status === 404 ? 'The OpenWrt device was not found in this organization.'
+          : 'Device credentials could not be stored. Please try again.',
+      });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.status(result.rotated ? 200 : 201).json({
+      credentialRef: result.credentialRef,
+      rotated: result.rotated,
+      connectionState: 'unconfigured',
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' ? 503 : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer authentication is not configured.' : 'Device credentials could not be stored. Please try again.',
+    });
+  }
+});
+
+app.get('/api/org/:organizationId/network/traffic', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+  try {
+    const config = {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    };
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    if (!access.capabilities.includes('network:read')) {
+      res.status(403).json({ error: 'Network read permission is required.' });
+      return;
+    }
+    const since = typeof req.query.since === 'string' ? req.query.since : undefined;
+    const traffic = await listOrganizationClientTraffic(session, req.params.organizationId, config, { since });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ organizationId: req.params.organizationId, window: { since: since ?? new Date(Date.now() - 86400000).toISOString() }, traffic, source: 'supabase' });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' || reason === 'invalid_supabase_url' ? 503
+      : reason === 'organization_network_read_denied' ? 403
+      : reason === 'invalid_traffic_window' || reason === 'invalid_organization_id' ? 400
+      : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer network data is not configured.'
+        : status === 403 ? 'Network read permission is required.'
+        : status === 400 ? 'The requested traffic time window is invalid.'
+        : 'Client traffic analytics are temporarily unavailable.',
+    });
+  }
+});
+
+app.get('/api/org/:organizationId/network/health-history', async (req: Request, res: Response) => {
+  const accessToken = readBearerToken(req.get('authorization'));
+  if (!accessToken) {
+    res.status(401).json({ error: 'A valid customer session is required.' });
+    return;
+  }
+  try {
+    const config = {
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    };
+    const session = await resolveCustomerSession(accessToken, config);
+    if (!session) {
+      res.status(401).json({ error: 'The customer session is invalid or expired.' });
+      return;
+    }
+    const access = getOrganizationAccess(session, req.params.organizationId);
+    if (!access) {
+      res.status(404).json({ error: 'Organization not found.' });
+      return;
+    }
+    if (!access.capabilities.includes('network:read')) {
+      res.status(403).json({ error: 'Network read permission is required.' });
+      return;
+    }
+    const since = typeof req.query.since === 'string' ? req.query.since : undefined;
+    const report = await getOrganizationDeviceHealth(session, req.params.organizationId, config, { since });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.json({ organizationId: req.params.organizationId, ...report, source: 'supabase' });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status = reason === 'customer_auth_not_configured' || reason === 'invalid_supabase_url' ? 503
+      : reason === 'organization_network_read_denied' ? 403
+      : reason === 'invalid_health_window' || reason === 'invalid_organization_id' ? 400
+      : 502;
+    res.status(status).json({
+      error: status === 503 ? 'Customer network data is not configured.'
+        : status === 403 ? 'Network read permission is required.'
+        : status === 400 ? 'The requested health-history window is invalid.'
+        : 'Device health history is temporarily unavailable.',
+    });
+  }
+});
+
 app.get('/api/satellites/tle', async (req: Request, res: Response) => {
   try {
     const force = req.query.refresh === '1';
@@ -1043,7 +1716,7 @@ async function dispatchExternalBroadcast(
   return result;
 }
 
-app.post('/api/bots/broadcast', async (req: Request, res: Response) => {
+app.post('/api/bots/broadcast', requireAdmin, async (req: Request, res: Response) => {
   const alertType = String(req.body?.alert_type || 'push_network_notice');
   const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 500) : '';
   const channel = (['captive_portal', 'telegram', 'all'].includes(String(req.body?.channel))
@@ -1089,7 +1762,7 @@ app.get('/api/telegram/status', (_req: Request, res: Response) => {
   });
 });
 
-app.post('/api/telegram/alert', async (req: Request, res: Response) => {
+app.post('/api/telegram/alert', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(alertRateLimit, req.ip || 'local', 15)) {
     res.status(429).json({ ok: false, error: 'Too many alert requests. Please wait a minute.' });
     return;
@@ -1149,12 +1822,14 @@ app.post('/api/telegram/alert', async (req: Request, res: Response) => {
 
 app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
   const configuredSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
-  if (configuredSecret) {
-    const headerSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
-    if (headerSecret !== configuredSecret) {
-      res.status(401).json({ ok: false, error: 'Invalid Telegram webhook secret.' });
-      return;
-    }
+  const headerSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+  if (!configuredSecret) {
+    res.status(503).json({ ok: false, error: 'Telegram webhook is disabled until TELEGRAM_WEBHOOK_SECRET is configured.' });
+    return;
+  }
+  if (headerSecret.length !== configuredSecret.length || headerSecret !== configuredSecret) {
+    res.status(401).json({ ok: false, error: 'Invalid Telegram webhook secret.' });
+    return;
   }
 
   const message = req.body?.message;
@@ -1732,7 +2407,7 @@ app.get('/api/dispatch/status', (_req: Request, res: Response) => {
   });
 });
 
-app.get('/api/dispatch/voucher-pdf', async (req: Request, res: Response) => {
+app.get('/api/dispatch/voucher-pdf', requireAdmin, async (req: Request, res: Response) => {
   const code = String(req.query.code || '').trim().toUpperCase();
   if (!VOUCHER_CODE_REGEX.test(code)) {
     res.status(400).json({ ok: false, error: 'Invalid voucher code.' });
@@ -1756,7 +2431,7 @@ app.get('/api/dispatch/voucher-pdf', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/dispatch/sms', async (req: Request, res: Response) => {
+app.post('/api/dispatch/sms', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(smsRateLimit, req.ip || 'local', 20)) {
     res.status(429).json({ ok: false, error: 'SMS rate limit reached. Please wait a minute.' });
     return;
@@ -1775,7 +2450,7 @@ app.post('/api/dispatch/sms', async (req: Request, res: Response) => {
   res.json(result);
 });
 
-app.post('/api/dispatch/email', async (req: Request, res: Response) => {
+app.post('/api/dispatch/email', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(emailRateLimit, req.ip || 'local', 20)) {
     res.status(429).json({ ok: false, error: 'Email rate limit reached. Please wait a minute.' });
     return;
@@ -1811,7 +2486,7 @@ app.get('/api/oppo-sms/status', (_req: Request, res: Response) => {
   });
 });
 
-app.post('/api/oppo-sms/notify', async (req: Request, res: Response) => {
+app.post('/api/oppo-sms/notify', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(oppoRateLimit, req.ip || 'local', 20)) {
     res.status(429).json({ ok: false, error: 'Oppo A6X SMS rate limit reached. Please wait a minute.' });
     return;
@@ -1945,7 +2620,7 @@ app.get('/api/paypal/status', (_req: Request, res: Response) => {
   });
 });
 
-app.post('/api/paypal/subscriptions/create', async (req: Request, res: Response) => {
+app.post('/api/paypal/subscriptions/create', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(paypalRateLimit, req.ip || 'local', 15)) {
     res.status(429).json({ ok: false, error: 'Too many PayPal requests. Please wait a minute.' });
     return;
@@ -2040,7 +2715,7 @@ app.post('/api/paypal/subscriptions/create', async (req: Request, res: Response)
   }
 });
 
-app.post('/api/paypal/subscriptions/verify', async (req: Request, res: Response) => {
+app.post('/api/paypal/subscriptions/verify', requireAdmin, async (req: Request, res: Response) => {
   if (!checkRateLimit(paypalRateLimit, req.ip || 'local', 20)) {
     res.status(429).json({ ok: false, error: 'Too many PayPal lookup requests.' });
     return;
@@ -2107,10 +2782,17 @@ app.post('/api/paypal/subscriptions/verify', async (req: Request, res: Response)
 
 app.post('/api/paypal/webhook', async (req: Request, res: Response) => {
   const cfg = getPayPalConfig();
+  if (!cfg.configured || !cfg.webhookConfigured || !cfg.webhookId) {
+    res.status(503).json({
+      ok: false,
+      error: 'PayPal webhook verification is not configured. Event was not accepted.',
+    });
+    return;
+  }
   const eventType = String(req.body?.event_type || '');
   const resource = req.body?.resource && typeof req.body.resource === 'object' ? req.body.resource : {};
 
-  if (cfg.configured && cfg.webhookConfigured) {
+  {
     try {
       const token = await getPayPalAccessToken();
       if (!token) {
@@ -2146,7 +2828,7 @@ app.post('/api/paypal/webhook', async (req: Request, res: Response) => {
   }
 
   console.log(`[PayPal Webhook] ${eventType || 'UNKNOWN'} · id=${String((resource as { id?: string }).id || 'n/a')}`);
-  res.json({ ok: true, received: true, eventType, verified: cfg.configured && cfg.webhookConfigured });
+  res.json({ ok: true, received: true, eventType, verified: true, processed: false, note: 'Signature verified. Durable idempotent event processing and entitlement updates are not enabled yet.' });
 });
 
 // ---------------- System Health Diagnostics ----------------
@@ -2359,23 +3041,18 @@ async function executeOrchestratorTool(
         tool: 'manage_hotspot_access',
         botLabel: 'Concierge & Billing',
         args: { action, mac_address: mac, payment_reference: paymentRef || undefined, duration_minutes: durationMin },
-        status: 'ok',
-        summary: `Dispatched ${action} for ${mac}${paymentRef ? ` (ref ${paymentRef})` : ''} to local hotspot state.`,
+        status: 'requires_info',
+        summary: `Preview only: no authenticated router adapter is connected, so ${action} was not executed for ${mac}.`,
       },
       data: {
-        ok: true,
+        ok: false,
+        executed: false,
         action,
         mac_address: mac,
         payment_reference: paymentRef || null,
         duration_minutes: durationMin,
-        note: 'Verified locally against browser session records; confirm in Vouchers/PayPal ledger for billing.',
-      },
-      clientAction: {
-        type: 'manage_hotspot_access',
-        action,
-        mac_address: mac,
-        payment_reference: paymentRef || null,
-        duration_minutes: durationMin,
+        status: 'router_adapter_not_connected',
+        note: 'No router-side change was made. Connect and authorize a supported vendor adapter before attempting access control.',
       },
     };
   }
@@ -2813,8 +3490,21 @@ app.get('/api/ai/status', (_req: Request, res: Response) => {
 });
 
 app.post('/api/ai/hybrid', async (req: Request, res: Response) => {
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+  if (!prompt || prompt.length > 1400) {
+    res.status(400).json({ error: 'Prompt must contain between 1 and 1400 characters.' });
+    return;
+  }
+
   const ip = req.ip || 'local';
   const now = Date.now();
+  // Bound the in-memory limiter so a stream of distinct IPs cannot grow it indefinitely.
+  if (aiRateLimit.size > 10_000) {
+    for (const [key, value] of aiRateLimit) {
+      if (now - value.windowStart > 60_000 || aiRateLimit.size > 9_000) aiRateLimit.delete(key);
+      if (aiRateLimit.size <= 9_000) break;
+    }
+  }
   const bucket = aiRateLimit.get(ip);
   if (!bucket || now - bucket.windowStart > 60_000) {
     aiRateLimit.set(ip, { windowStart: now, count: 1 });
@@ -2825,7 +3515,6 @@ app.post('/api/ai/hybrid', async (req: Request, res: Response) => {
     bucket.count += 1;
   }
 
-  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 1400) : '';
   const requestedRole = typeof req.body?.role === 'string' ? req.body.role.trim().toLowerCase() : 'auto';
   const role = ALLOWED_ROLES.has(requestedRole) ? requestedRole : 'auto';
   const requestedProfile = typeof req.body?.modelProfile === 'string' ? req.body.modelProfile.trim().toLowerCase() : 'hybrid';
@@ -3271,7 +3960,7 @@ app.get('/api/docs/status', (_req: Request, res: Response) => {
   });
 });
 
-app.get('/api/docs/bundle', (req: Request, res: Response) => {
+app.get('/api/docs/bundle', requireAdmin, (req: Request, res: Response) => {
   const idRaw = String(req.query.id || 'manual').toLowerCase();
   const format = String(req.query.format || 'md').toLowerCase();
   const download = String(req.query.download || '') === '1';
@@ -3306,7 +3995,7 @@ app.get('/api/docs/bundle', (req: Request, res: Response) => {
   res.send(file.content);
 });
 
-app.post('/api/docs/notion/sync', async (req: Request, res: Response) => {
+app.post('/api/docs/notion/sync', requireAdmin, async (req: Request, res: Response) => {
   const cfg = getDocsSyncConfig();
   const docIdRaw = String(req.body?.docId || 'notion').toLowerCase();
   const docId = (docIdRaw in DOC_FILES ? docIdRaw : 'notion') as keyof typeof DOC_FILES;
@@ -3378,7 +4067,7 @@ app.post('/api/docs/notion/sync', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/docs/basecamp/sync', async (req: Request, res: Response) => {
+app.post('/api/docs/basecamp/sync', requireAdmin, async (req: Request, res: Response) => {
   const cfg = getDocsSyncConfig();
   const docIdRaw = String(req.body?.docId || 'basecamp').toLowerCase();
   const docId = (docIdRaw in DOC_FILES ? docIdRaw : 'basecamp') as keyof typeof DOC_FILES;

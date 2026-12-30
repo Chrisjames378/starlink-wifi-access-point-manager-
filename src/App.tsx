@@ -98,6 +98,8 @@ import { AiHybridAgentView } from './components/AiHybridAgentView';
 import { BatchVoucherPrintModal } from './components/BatchVoucherPrintModal';
 import { NzOrbitalMap, SAT_COLORS } from './components/NzOrbitalMap';
 import { OperationsManualView } from './components/OperationsManualView';
+import { NetworkWorkspaceView } from './components/NetworkWorkspaceView';
+import { PasswordResetView } from './components/PasswordResetView';
 import { PayPalSubscriptionsPanel } from './components/PayPalSubscriptionsPanel';
 import { QrVoucherModal } from './components/QrVoucherModal';
 import { SatelliteSearchModal } from './components/SatelliteSearchModal';
@@ -1108,7 +1110,11 @@ export default function App() {
     [devices, effectiveVouchers, transactions, nowMs, addLog, showToast]
   );
 
-  const handlePortalConnect = (method: 'paypal' | 'voucher') => {
+  const handlePortalConnect = (method: 'online-payment' | 'voucher') => {
+    if (method === 'online-payment') {
+      showToast('Online payments are not available yet. No charge has been made; use a valid voucher for this test portal.', 'info', 5200);
+      return;
+    }
     if (!termsAccepted) {
       showToast('Please accept the Fair Use & Privacy Terms first', 'error');
       return;
@@ -1241,6 +1247,7 @@ export default function App() {
     { id: 'satellites', label: 'Satellites', icon: Orbit },
     { id: 'agents', label: 'AI Agents', icon: Cpu },
     { id: 'network', label: 'Nodes', icon: Server },
+    { id: 'workspace', label: 'Workspace', icon: ShieldCheck },
     { id: 'vouchers', label: 'Vouchers', icon: Ticket },
     { id: 'payments', label: 'PayPal', icon: Receipt },
     { id: 'qos', label: 'VoWiFi', icon: PhoneCall },
@@ -1249,6 +1256,8 @@ export default function App() {
   ];
 
   const currentWeatherLabel = weather ? decodeWmoWeatherCode(weather.current.weatherCode).label : null;
+
+  if (window.location.pathname === '/reset-password') return <PasswordResetView />;
 
   return (
     <div className="min-h-screen bg-slate-50 pb-20 text-slate-900 md:pb-8 dark:bg-[#06090F] dark:text-slate-100">
@@ -1886,6 +1895,9 @@ export default function App() {
           />
         )}
 
+        {/* CUSTOMER WORKSPACE: tenant-scoped, database-backed read-only view */}
+        {activeTab === 'workspace' && <NetworkWorkspaceView />}
+
         {/* VIEW 3: NETWORK NODES */}
         {activeTab === 'network' && (
           <div className="space-y-6">
@@ -2263,7 +2275,7 @@ export default function App() {
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800/80">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-                  PayPal Settlement &amp; Revenue Analytics
+                  Legacy demo ledger · not connected to Revolut
                 </h2>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   Daily revenue trend, plan performance breakdown, and NZD ledger
@@ -2299,7 +2311,7 @@ export default function App() {
               <StatCard
                 title="Completed Orders"
                 value={String(transactions.filter((t) => t.status === 'COMPLETED').length)}
-                sub="PayPal Checkout"
+                sub="Historical demo checkout"
                 icon={CheckCircle2}
                 accent="indigo"
               />
@@ -2983,13 +2995,13 @@ export default function App() {
                     </div>
                     {portalMode === 'subscription' && (
                       <p className="mt-2 text-[11px] text-sky-600 dark:text-sky-400">
-                        Manage live PayPal Billing Agreements &amp; webhook verification inside the{' '}
+                        Subscription billing is being rebuilt for Revolut. Live billing is not enabled. Open the{' '}
                         <button
                           type="button"
                           onClick={() => setActiveTab('payments')}
                           className="font-semibold underline"
                         >
-                          PayPal tab
+                          Billing setup tab
                         </button>
                         .
                       </p>
@@ -3030,7 +3042,7 @@ export default function App() {
                       type="email"
                       value={portalEmail}
                       onChange={(e) => setPortalEmail(e.target.value)}
-                      placeholder="you@gmail.com (emails formatted PDF on PayPal purchase)"
+                      placeholder="you@example.com (optional voucher receipt email)"
                       className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#06090F] dark:text-white"
                     />
                   </div>
@@ -3047,12 +3059,12 @@ export default function App() {
 
                   <button
                     type="button"
-                    disabled={portalStatus === 'processing'}
-                    onClick={() => handlePortalConnect('paypal')}
+                    disabled={true}
+                    onClick={() => handlePortalConnect('online-payment')}
                     className="flex w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
                   >
                     <CreditCard className="h-4 w-4" />
-                    {portalStatus === 'processing' ? 'Authorizing…' : 'Pay with PayPal & Connect'}
+                    {portalStatus === 'processing' ? 'Preparing…' : 'Online payment unavailable'}
                   </button>
 
                   <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
